@@ -1,18 +1,11 @@
 // shots.js — the screenshot DIRECTOR behind ?shot=cover|fair|night|market.
 //
-// One canonical staged run sits behind all four scenes: the year is played forward
-// with the game's own functions (plant, waterBed, harvest, sellCrate, buySeed,
-// buyUpgrade, advanceDay) by a deterministic gardener policy, and each scene loads a
-// snapshot of THAT run — so the contact sheet tells one consistent story of a
-// single year. The cover then lands two more REAL actions through the real code
-// paths (a watering and a harvest-and-sell), so its floaters are genuine.
-// Strained numbers (the wilting bed, the last can charge, the near-empty tank) are
-// pinned through state fields, the way a director stages a set — never painted
-// onto the frame.
-//
-// World-label budget: at most 3 floaters on a staged frame, in fixed priority slots —
-// A: the action (over the tended bed), B: the gain (over the market cart), C: the
-// stakes (over the wilting crop). Fixed slots cannot overlap.
+// One canonical staged run sits behind all four scenes: the year is played with
+// the game's own functions by a deterministic gardener policy, and each scene
+// loads a snapshot of THAT run. The cover lands two more REAL actions through
+// the real code paths, so its floaters are genuine; strained numbers are pinned
+// through state fields, never painted onto the frame.
+// Floater budget: at most 3 per staged frame, in fixed priority slots.
 
 import { CROPS, CROP_BY_ID } from './crops.js';
 import {
@@ -22,19 +15,13 @@ import { SEASON_DAYS, isMarketDay } from './season.js';
 import { UPGRADES, buySeed, buyUpgrade, nextFairDay, sellCrate, upgradeOwned } from './market.js';
 import { addFloater, gardenerSpot, plotCenter, pourParticles } from './render.js';
 
-/** The one seed every staged scene (and the default new game) is dealt from.
- *  Dealt for this seed: Day 8 rain, Day 9 sun, Day 10 crows, Day 12 market sun. */
+/** The one seed every staged scene (and the default new game) is dealt from. */
 export const CANONICAL_SEED = 32;
 
-/**
- * The cover morning: chosen from the measured canonical run (see REPORT.md) —
- * the fullest, most strained morning of the year: fair eve, a storm front on
- * the bill, the tank nearly empty and one bed left dry with a wilting crop.
- */
+// The cover morning: the fullest, most strained of the measured canonical run.
 const COVER_DAY = 48;
 
-/** Hand-placed first rows: two fast crops for early coins, three long crops whose
- *  first wave ripens on the Day-8 market morning, one Sunmelon Royal for the finale. */
+/** Hand-placed first rows: fast crops, long crops, one Sunmelon Royal. */
 const FIRST_PLANTINGS = [
   { crop: 'sunradish', bed: 0, plot: 0 },
   { crop: 'cloudpea', bed: 0, plot: 1 },
@@ -43,8 +30,7 @@ const FIRST_PLANTINGS = [
   { crop: 'moonmelon', bed: 3, plot: 2 },
 ];
 
-/** Two 4-day crops planted on Day 5 so they stand ripe on the Day-8 fair morning,
- *  and a late wave timed to stand ripe on the cover morning (Day 48). */
+/** Day-5 plantings timed ripe for the Day-8 fair and the Day-48 cover. */
 const DAY_PLANTINGS = [
   { day: 5, crop: 'goldencob', bed: 0, plot: 3 },
   { day: 5, crop: 'sunroot', bed: 3, plot: 0 },
@@ -59,7 +45,7 @@ const DAY_PLANTINGS = [
 /** Floater slots: fixed canvas positions per priority, so labels never collide. */
 const SLOT_B = { x: 900, y: 266 }; // the gain, over the market cart
 
-/* ---------- the canonical run: a deterministic gardener playing real rules ---------- */
+/* ---------- the canonical run ---------- */
 
 const UPGRADE_PLAN = [
   ['copper-can', 0], ['scarecrow', 1], ['trowel', 0], ['sun-tank', 0],
@@ -159,11 +145,7 @@ export function stepCanonical(state) {
   advanceDay(state);
 }
 
-/**
- * Play the canonical year on `state` (fresh from createGarden(CANONICAL_SEED)) and
- * return snapshots: the morning after the First Bloom Fair, the evening before
- * the night report, the Day-12 market morning, and the cover morning.
- */
+// Play the canonical year; return the fair/night/market/cover snapshots.
 function buildCanonicalRun(state) {
   const snaps = {};
   while (state.day <= COVER_DAY) {
@@ -198,10 +180,7 @@ function loadSnap(state, snap) {
 
 /* ---------- the scenes ---------- */
 
-/**
- * Stage the named scene. Returns which sheet main.js should open over the garden
- * ('summary' | 'shop'), or null for the cover.
- */
+// Stage the named scene; returns the sheet main.js opens, or null.
 export function stageShot(name, state, view) {
   const snaps = buildCanonicalRun(state);
 
@@ -226,6 +205,9 @@ export function stageShot(name, state, view) {
     advanceDay(state);
     state.focus = { bed: 0, plot: 1 };
     view.gardener = { ...gardenerSpot(0, 1) };
+    // The night sheet docks to the side, so the dusk garden and its SUNFALL
+    // streams carry the frame; the numbers stay in the sheet beside them.
+    document.getElementById('summaryPanel').classList.add('sideSheet');
     return 'summary';
   }
 
@@ -239,6 +221,14 @@ export function stageShot(name, state, view) {
   // cover (default): the cover morning of the year — the Lantern Fair tomorrow,
   // a storm front on the bill, the beds at their fullest and the tank run dry.
   loadSnap(state, snaps.cover);
+
+  // The nemesis's standing from the run's own last settled fair, pinned on
+  // the cover's edge by the renderer — her name, rank and points are real.
+  const lastFair = state.fairLog[state.fairLog.length - 1];
+  if (lastFair) {
+    const mi = lastFair.rows.findIndex((row) => row.nemesis);
+    if (mi >= 0) view.rival = { name: lastFair.rows[mi].name, rank: mi + 1, points: lastFair.rows[mi].points, day: lastFair.day };
+  }
 
   // Pin the strain through state: the fullest back bed was left dry, its best crop is
   // wilting, the can holds one charge — the real pour below empties it — and the
