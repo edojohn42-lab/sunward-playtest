@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SUNWARD ACRE — a terraced sun-garden</title>
+<style>
+  :root {
+    --ink: #2e2418;
+    --paper: #fff8e8;
+    --terra: #c65a2e;
+    --leaf: #2e7d46;
+    --gold: #f6c945;
+    --sky: #7ec8f7;
+    --bad: #d93a2b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, "Segoe UI", sans-serif;
+    background: linear-gradient(#5db3ef, #a8dcff 55%, #eaf9ff);
+    color: var(--ink);
+    overflow: hidden;
+  }
+  #app { display: grid; grid-template-rows: 58px 1fr 34px; height: 100vh; }
+  /* ---- top bar ---- */
+  #topbar {
+    display: flex; align-items: center; gap: 14px; padding: 6px 14px;
+    background: #fff3cf; border-bottom: 3px solid var(--terra);
+  }
+  .brand { font-weight: 900; font-size: 21px; letter-spacing: 0.5px; color: #8a4a12; white-space: nowrap; }
+  .pill {
+    background: #fff; border: 2px solid #d9a441; border-radius: 999px;
+    padding: 4px 12px; font-weight: 800; font-size: 15px; white-space: nowrap;
+  }
+  .pill small { display: block; font-size: 9px; font-weight: 700; color: #8a6d3b; letter-spacing: 1px; }
+  #quotaWrap { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; }
+  #quotaWrap label { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #8a4a12; }
+  #quotaBar { flex: 1; height: 16px; background: #e8dcc0; border: 2px solid #b3543f; border-radius: 8px; overflow: hidden; }
+  #quotaFill { height: 100%; width: 0%; background: linear-gradient(90deg, #f6c945, #ef6c1a); }
+  #quotaText { font-weight: 900; font-size: 14px; white-space: nowrap; }
+  button {
+    font: inherit; font-weight: 800; cursor: pointer; border-radius: 10px;
+    border: 2px solid #8a4a12; background: var(--gold); color: #4a2c05; padding: 7px 14px;
+  }
+  button:hover { filter: brightness(1.07); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  #endDayBtn { background: var(--terra); color: #fff; border-color: #7c3418; font-size: 16px; }
+  /* ---- middle row ---- */
+  #mid { display: grid; grid-template-columns: 216px 1fr 252px; gap: 8px; padding: 8px; min-height: 0; }
+  aside { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow: hidden; }
+  .panel {
+    background: var(--paper); border: 2px solid #d9a441; border-radius: 12px;
+    padding: 8px 10px; box-shadow: 0 2px 0 rgba(140, 90, 20, 0.25);
+  }
+  .panel h2 { font-size: 12px; letter-spacing: 1px; color: #8a4a12; margin-bottom: 6px; }
+  #leftRail .panel.seeds { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 140px; }
+  #seedList { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; }
+  .seedRow {
+    display: grid; grid-template-columns: 14px 1fr auto auto; gap: 6px; align-items: center;
+    padding: 2px 5px; border-radius: 7px; border: 2px solid transparent; cursor: pointer;
+    font-size: 12.5px; white-space: nowrap;
+  }
+  .seedRow.sel { border-color: var(--terra); background: #ffe9b8; }
+  .seedRow .dot { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid rgba(0,0,0,0.3); }
+  .seedRow .n { font-weight: 800; }
+  .seedRow .c { font-weight: 900; color: #8a4a12; }
+  .seedRow .d { color: #6d5a33; font-size: 12px; }
+  .seedRow.empty { opacity: 0.45; }
+  #toolList { font-size: 12.5px; display: flex; flex-direction: column; gap: 3px; }
+  #toolList .t { display: flex; justify-content: space-between; font-weight: 700; }
+  #toolList .t span:last-child { color: var(--leaf); }
+  #msgBar {
+    background: #2e7d46; color: #fff; border-radius: 10px; padding: 8px 10px;
+    font-weight: 700; font-size: 13.5px; min-height: 52px;
+  }
+  /* ---- stage ---- */
+  #stage { position: relative; border: 3px solid #7c4f24; border-radius: 14px; overflow: hidden; background: #a8dcff; }
+  #garden { width: 100%; height: 100%; display: block; }
+  #headline {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    background: rgba(46, 36, 24, 0.88); color: #ffe9a8; font-weight: 900; font-size: 19px;
+    padding: 6px 18px; border-radius: 999px; white-space: nowrap; border: 2px solid var(--gold);
+    pointer-events: none; text-align: center;
+  }
+  /* ---- right rail ---- */
+  #calGrid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .calCell {
+    text-align: center; border-radius: 6px; background: #f3ecd8; border: 1.5px solid #d9c98f;
+    font-size: 11.5px; padding: 1px 0; line-height: 1.2;
+  }
+  .calCell .g { font-size: 13px; }
+  .calCell.today { border-color: var(--bad); background: #ffd9d2; font-weight: 900; }
+  .calCell.past { opacity: 0.45; }
+  .calCell.market { box-shadow: inset 0 0 0 2px #f6c945; }
+  #telegraph {
+    margin-top: 6px; border-radius: 9px; padding: 6px 8px; font-size: 12.5px; font-weight: 700;
+    background: #ffe1d6; border: 2px solid #d96a4a; line-height: 1.35;
+  }
+  #telegraph b { color: #a02c18; }
+  #bill {
+    border-radius: 9px; padding: 7px 9px; font-size: 12.5px; font-weight: 700;
+    background: #fff6da; border: 2px solid #b39b5e; line-height: 1.45;
+  }
+  #bill b { color: #a02c18; }
+  #crateList { font-size: 13px; display: flex; flex-direction: column; gap: 2px; min-height: 24px; }
+  #crateList .row { display: flex; justify-content: space-between; font-weight: 700; }
+  #sellBtn { width: 100%; margin-top: 6px; }
+  .railBtns { display: flex; gap: 6px; }
+  .railBtns button { flex: 1; padding: 6px 4px; font-size: 13px; }
+  /* ---- footer manifest ---- */
+  #manifest {
+    background: #2e2418; color: #ffe9a8; display: flex; align-items: center; justify-content: center;
+    font-weight: 900; letter-spacing: 0.4px; font-size: 11.5px; padding: 0 10px; text-align: center;
+    white-space: nowrap; overflow: hidden;
+  }
+  /* ---- overlays ---- */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(38, 28, 12, 0.55);
+    display: none; align-items: center; justify-content: center; z-index: 10;
+  }
+  .overlay.open { display: flex; }
+  .sheet {
+    background: var(--paper); border: 3px solid var(--terra); border-radius: 16px;
+    width: min(880px, 94vw); max-height: 92vh; overflow-y: auto; padding: 20px 24px;
+    box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+  }
+  /* The night sheet docks aside in the director's night scene, so the dusk
+     garden and its SUNFALL streams carry the frame next to the numbers. */
+  .overlay.sideSheet { justify-content: flex-end; background: rgba(38,28,12,0.22); }
+  .overlay.sideSheet .sheet { width: 448px; height: 100%; max-height: 100%; border-radius: 0; border-top: 0; border-bottom: 0; border-right: 0; }
+  .sheet h1 { font-size: 26px; color: #8a4a12; letter-spacing: 0.5px; }
+  .sheet h3 { margin: 12px 0 6px; color: #8a4a12; letter-spacing: 0.6px; font-size: 14px; }
+  .sheet p { margin: 6px 0; font-size: 15px; line-height: 1.45; }
+  .sheet .big { font-size: 19px; font-weight: 800; }
+  .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .card { border: 2px solid #d9a441; border-radius: 10px; padding: 8px; background: #fff; font-size: 13px; }
+  .card .nm { font-weight: 900; font-size: 14.5px; }
+  .card .fam { color: #6d5a33; font-size: 11.5px; letter-spacing: 0.5px; }
+  .card .pr { font-weight: 900; color: #8a4a12; }
+  .card .adv { font-weight: 800; margin-top: 3px; }
+  .card .adv.late { color: var(--bad); }
+  .card .adv.ok { color: var(--leaf); }
+  .card button { width: 100%; margin-top: 6px; padding: 5px; font-size: 13px; }
+  .upRow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #d9c98f; font-size: 14px; }
+  .upRow .bl { color: #6d5a33; font-size: 12.5px; }
+  .upRow button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+  .sumLine { font-size: 15px; padding: 3px 0; border-bottom: 1px dashed #e3d3a0; }
+  .moistRow { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; margin: 4px 0; }
+  .moistBar { flex: 1; height: 13px; background: #e8dcc0; border-radius: 7px; overflow: hidden; border: 1.5px solid #b39b5e; }
+  .moistFill { height: 100%; background: #3f8fd2; }
+  .featGrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .feat { border: 2px solid #d9c98f; border-radius: 9px; padding: 6px 8px; font-size: 12.5px; background: #fbf4e2; }
+  .feat.done { border-color: var(--leaf); background: #e2f4e4; }
+  .feat .fn { font-weight: 900; font-size: 13px; }
+  .feat .fd { color: var(--leaf); font-weight: 800; }
+  .logList { font-size: 13.5px; max-height: 150px; overflow-y: auto; }
+  .logList div { padding: 2px 0; border-bottom: 1px dotted #e3d3a0; }
+  .sheet .rowBtns { display: flex; gap: 10px; margin-top: 14px; }
+  .sheet .rowBtns button { flex: 1; font-size: 16px; padding: 10px; }
+  /* ---- fair table ---- */
+  .fairTable { border: 2px solid #d9a441; border-radius: 10px; overflow: hidden; font-size: 15px; font-weight: 800; }
+  .fairRow { display: grid; grid-template-columns: 48px 1fr 46px 80px; gap: 8px; padding: 5px 12px; background: #fff; border-bottom: 1px dashed #e3d3a0; align-items: center; }
+  .fairRow:last-child { border-bottom: none; }
+  .fairRow span:last-child { text-align: right; }
+  .fairRow .move { color: #7a4fa3; font-size: 13px; text-align: center; }
+  .fairRow.you { background: #ffe9b8; color: #8a4a12; }
+  .strip { display: inline-flex; gap: 3px; align-items: flex-end; margin-left: 8px; vertical-align: middle; }
+  .stripDot { display: inline-block; border-radius: 50%; border: 1.5px solid rgba(0,0,0,0.25); width: 8px; height: 8px; }
+  .stripDot.empty { background: #e8dcc0; }
+  .grade { font-size: 64px; font-weight: 900; color: var(--terra); line-height: 1; }
+  .sheetManifest {
+    margin-top: 14px; background: #2e2418; color: #ffe9a8; border-radius: 9px;
+    font-weight: 900; letter-spacing: 1px; font-size: 12.5px; text-align: center; padding: 8px 10px;
+  }
+  /* The journal is the season dashboard: it must fit one frame. */
+  #journalSheet { padding: 12px 20px; }
+  #journalSheet h1 { font-size: 21px; }
+  #journalSheet .big { font-size: 15.5px; }
+  #journalSheet h3 { margin: 7px 0 4px; }
+  #journalSheet .feat { padding: 4px 7px; font-size: 11.5px; }
+  #journalSheet .calCell { font-size: 10.5px; line-height: 1.15; padding: 1px 0; }
+  #journalSheet .calCell .g { font-size: 12px; }
+  #journalSheet .logList { max-height: 44px; font-size: 13px; }
+  #journalSheet .sheetManifest { margin-top: 8px; padding: 6px 10px; }
+  #journalSheet .rowBtns { margin-top: 8px; }
+  #journalSheet .rowBtns button { padding: 7px; font-size: 15px; }
+  kbd { background: #2e2418; color: #ffe9a8; border-radius: 5px; padding: 1px 6px; font-family: inherit; font-weight: 800; font-size: 12.5px; }
+</style>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand">☀ SUNWARD ACRE</div>
+    <div class="pill"><small>DAY</small><span id="dayText">1 / 56</span></div>
+    <div class="pill"><small>WEATHER</small><span id="weatherText">☀ Sun</span></div>
+    <div class="pill"><small>COINS</small><span id="coinText">60</span></div>
+    <div id="quotaWrap">
+      <label>SUNFEST<br>QUOTA</label>
+      <div id="quotaBar"><div id="quotaFill"></div></div>
+      <span id="quotaText">0 / 6500 EARNED</span>
+    </div>
+    <div class="pill"><small>WATER CAN</small><span id="canText">💧 4 / 4</span></div>
+    <button id="endDayBtn" title="End the day (N)">END DAY ⏎</button>
+  </header>
+
+  <div id="mid">
+    <aside id="leftRail">
+      <section class="panel seeds">
+        <h2>🌱 SEED INVENTORY — 24 CROPS · CLICK, KEYS, TAB FOR PAGE 2</h2>
+        <div id="seedList"></div>
+      </section>
+      <section class="panel">
+        <h2>🧰 TOOLS &amp; GUARDS</h2>
+        <div id="toolList"></div>
+      </section>
+      <div id="msgBar">Welcome to Sunward Acre. Plant a seed to begin.</div>
+    </aside>
+
+    <div id="stage">
+      <canvas id="garden" width="1160" height="660"></canvas>
+      <div id="headline">EARN 300 COINS BY THE SUNFEST — DAY 28</div>
+    </div>
+
+    <aside id="rightRail">
+      <section class="panel">
+        <h2>📅 YEAR CALENDAR — 56 DAYS, TWO SEASONS</h2>
+        <div id="calGrid"></div>
+        <h2 style="margin-top:8px">🧾 PLANNING BILL — TONIGHT'S ARITHMETIC</h2>
+        <div id="bill"></div>
+      </section>
+      <section class="panel">
+        <h2>🧺 HARVEST CRATE</h2>
+        <div id="crateList"></div>
+        <button id="sellBtn">SELL THE CRATE (S)</button>
+        <button id="preserveBtn" style="width:100%;margin-top:6px;background:#e8c96a">PRESERVE A JAR (P) — 6 KINDS, FAIR POINTS</button>
+      </section>
+      <section class="panel">
+        <h2>🏆 FEATS <span id="featCount"></span> · 📖 JOURNAL</h2>
+        <div class="railBtns">
+          <button id="journalBtn">JOURNAL (J)</button>
+          <button id="shopBtn">MARKET (M)</button>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <footer id="manifest">24 CROPS · 18 RULES · 120 STAGES · 32 PLOTS · 4 NAMED BEDS · 6 RIVALS · 6 FAIRS + SUNFEST · 6 JAR TYPES · SUNFALL TANK · 7 WEATHERS · 11 UPGRADES · 20 FEATS · 56 DAYS · QUOTA 6500</footer>
+</div>
+
+<div class="overlay" id="titleScreen">
+  <div class="sheet">
+    <h1>☀ SUNWARD ACRE</h1>
+    <p class="big">A terraced sun-garden above a sea of cloud. Two seasons — Highsun, then the Harvest Moon — fifty-six days to the Sunfest. Earn <b>6,500 coins</b> of harvest sales before the cart rolls home.</p>
+    <p><b>24 crops</b> in 3 families ripen on 1- to 10-day schedules through <b>5 growth stages</b> on four named beds — Sun Terrace, Clover Step, Dew Hollow, High Bed — and <b>18 crops carry a rule of their own</b>: thirsty rows, deep roots, storm-hardy leaves, fair stars. Soil moisture carries from day to day, and the <b>sun tank</b> catches the rain and releases it down the terraces at dusk — <b>SUNFALL</b>. Seven fairs pit you against six named rival growers; Mara Thistle, the nemesis, studies your week and comes for your strongest family. Surplus harvest <b>preserves into six kinds of pantry jar</b>. Watch tomorrow's weather — crows, beetles and storms are always telegraphed a day ahead.</p>
+    <p><kbd>←→↑↓</kbd> / <kbd>WASD</kbd> move between plots · <kbd>E</kbd> plant / water / harvest · <kbd>Q</kbd> water the bed · <kbd>1–=</kbd> choose a seed · <kbd>Tab</kbd> flip the seed page (24 crops, two pages) · <kbd>S</kbd> sell the crate · <kbd>P</kbd> preserve a jar · <kbd>M</kbd> market · <kbd>J</kbd> journal · <kbd>G</kbd> move the scarecrow · <kbd>B</kbd> scatter a seed to the birds (they answer tonight's pests) · <kbd>F</kbd> fill the Sunfest boiler (5 kettles = 50 coins) · <kbd>N</kbd> end the day. The mouse works too: click a plot to tend it.</p>
+    <div class="rowBtns"><button id="startBtn">START PLANTING ⏎</button></div>
+  </div>
+</div>
+
+<div class="overlay" id="summaryPanel"><div class="sheet" id="summarySheet"></div></div>
+<div class="overlay" id="shopPanel"><div class="sheet" id="shopSheet"></div></div>
+<div class="overlay" id="journalPanel"><div class="sheet" id="journalSheet"></div></div>
+<div class="overlay" id="endPanel"><div class="sheet" id="endSheet"></div></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
