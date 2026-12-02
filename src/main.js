@@ -5,10 +5,15 @@
 
 import { CROPS, CROP_BY_ID, STAGE_NAMES } from './crops.js';
 import {
-  BED_COUNT, CAN_TIERS, FEATS, PLOTS_PER_BED, advanceDay, bedGuarded, createGarden,
-  feedBirds, fillBoiler, harvest, plant, plantedCount, stageAt, tendPlot, unguardedBeds, waterBed,
+  BED_COUNT, BED_NAMES, CAN_TIERS, FEATS, PLOTS_PER_BED, advanceDay, bedGuarded, createGarden,
+  feedBirds, fillBoiler, harvest, plant, plantedCount, preserveCrate, stageAt, tendPlot,
+  unguardedBeds, waterBed,
 } from './garden.js';
-import { SEASON_DAYS, SUNFEST_QUOTA, WEATHERS, isMarketDay, phaseOf } from './season.js';
+import {
+  FAIR_DAYS, FAIR_DOUBLE_FAMILY, FAIR_NAMES, FAIR_TARGETS, RIVALS,
+  SEASON_DAYS, SUNFEST_QUOTA, WEATHERS, isMarketDay, phaseOf,
+} from './season.js';
+import { JAR_POINTS, nextFairTeaser } from './fairs.js';
 import { UPGRADES, UPGRADE_LINES, buySeed, buyUpgrade, crateValue, plantAdvice, sellCrate, sellPrice, upgradeOwned } from './market.js';
 import { CART_POS, addFloater, createView, drawGarden, plotCenter, pourParticles } from './render.js';
 import { sfxDay, sfxHarvest, sfxNo, sfxPlant, sfxSell, sfxWater, unlockAudio } from './audio.js';
@@ -39,6 +44,10 @@ function selfCheck() {
     ['weathers', Object.keys(WEATHERS).length, 7],
     ['upgrade lines', UPGRADE_LINES, 9],
     ['feats', FEATS.length, 12],
+    ['rival growers', RIVALS.length, 6],
+    ['fairs', FAIR_DAYS.length + 1, 4],
+    ['named beds', BED_NAMES.length, 4],
+    ['jar fair points', JAR_POINTS, 8],
   ];
   const bad = checks.filter(([, got, want]) => got !== want);
   if (bad.length) {
@@ -64,6 +73,11 @@ function headlineFor() {
       const cell = state.beds[b].plots[p];
       if (cell && cell.dryDays >= 2) return `⚠ A ${CROP_BY_ID[cell.cropId].name.toUpperCase()} IN BED ${b + 1} IS WILTING — WATER IT TODAY`;
     }
+  }
+  const fairTomorrow = [...FAIR_DAYS, SEASON_DAYS].includes(state.day + 1);
+  if (fairTomorrow) {
+    const fd = state.day + 1;
+    return `🌻 FAIR TOMORROW — ${FAIR_NAMES[fd]} NEEDS ${FAIR_TARGETS[fd]} POINTS · ${state.weekPoints} IN THE BAG SO FAR`;
   }
   const tomorrow = state.calendar[state.day];
   if (tomorrow === 'CROWS') return state.birdGuard
@@ -150,6 +164,10 @@ function billHTML() {
     rows.push(`FRONT ${when}: ${w.glyph} <b>${w.name.toUpperCase()}</b>`);
     rows.push(threatRow(front.key));
   }
+  const fairIn = [...FAIR_DAYS, SEASON_DAYS].find((d) => d > state.day);
+  if (fairIn && fairIn - state.day <= 3) {
+    rows.push(`FAIR ${fairIn === state.day + 1 ? 'TOMORROW' : `IN ${fairIn - state.day} DAYS (DAY ${fairIn})`}: <b>${FAIR_NAMES[fairIn]}</b> — ${state.weekPoints} pts this week, target ${FAIR_TARGETS[fairIn]} · ${FAIR_DOUBLE_FAMILY[fairIn]} pays double`);
+  }
   const dryBeds = state.beds.filter((bed) => bed.moisture < 40).length;
   let rainIn = -1;
   for (let d = state.day + 1; d <= SEASON_DAYS; d += 1) {
@@ -198,6 +216,7 @@ function refresh() {
     ['Market Stall', state.stall ? 'owned (+15%)' : 'not bought'],
     ['Birds (B)', state.birdGuard ? 'fed — on watch tonight' : 'scatter a seed to feed'],
     ['Boiler (F)', `${state.boiler} / 5 kettles steaming`],
+    ['Pantry jars (P)', `${state.jars} jar${state.jars === 1 ? '' : 's'} · +${JAR_POINTS} pts each`],
     ['Plots planted', `${plantedCount(state)} / 24`],
   ].map(([k, v]) => `<div class="t"><span>${k}</span><span>${v}</span></div>`).join('');
 
@@ -231,8 +250,11 @@ function tendFocused() {
   const result = tendPlot(state, bed, plot);
   say(result);
   const c = plotCenter(bed, plot);
-  if (!before && state.beds[bed].plots[plot]) { addFloater(view, c.x, c.y - 30, `-1 SEED · ${CROP_BY_ID[state.beds[bed].plots[plot].cropId].name.toUpperCase()} PLANTED`, '#2e7d46'); sfxPlant(); }
-  else if (before && !state.beds[bed].plots[plot]) { addFloater(view, c.x, c.y - 40, `+1 ${CROP_BY_ID[before.cropId].name.toUpperCase()}`, '#b8860b'); sfxHarvest(); }
+  // Action floaters ride above the gardener's head (his 2x frame is tall),
+  // never across his face.
+  const floaterY = Math.max(30, c.y - 160);
+  if (!before && state.beds[bed].plots[plot]) { addFloater(view, c.x, floaterY, `-1 SEED · ${CROP_BY_ID[state.beds[bed].plots[plot].cropId].name.toUpperCase()} PLANTED`, '#2e7d46'); sfxPlant(); }
+  else if (before && !state.beds[bed].plots[plot]) { addFloater(view, c.x, floaterY, `+1 ${CROP_BY_ID[before.cropId].name.toUpperCase()}`, '#b8860b'); sfxHarvest(); }
   else if (state.canLeft < canBefore) { pourFx(bed); }
   refresh();
 }
@@ -242,7 +264,7 @@ function pourFx(bed) {
   view.wateringUntil = performance.now() + 900;
   pourParticles(view, bed);
   const c = plotCenter(bed, 2);
-  addFloater(view, c.x, c.y - 64, `-1 WATER · BED ${bed + 1} AT ${Math.round(state.beds[bed].moisture)}%`, '#1c5fbf');
+  addFloater(view, c.x, Math.max(30, c.y - 160), `-1 WATER · BED ${bed + 1} AT ${Math.round(state.beds[bed].moisture)}%`, '#1c5fbf');
   sfxWater();
 }
 
@@ -252,7 +274,7 @@ function doFeedBirds() {
   say(line);
   if (line.startsWith('Scattered')) {
     const c = plotCenter(state.focus.bed, state.focus.plot);
-    addFloater(view, c.x, c.y - 52, '-1 SEED · 🐦 BIRDS ON WATCH', '#7a4fa3');
+    addFloater(view, c.x, Math.max(30, c.y - 160), '-1 SEED · 🐦 BIRDS ON WATCH', '#7a4fa3');
     sfxPlant();
   } else sfxNo();
   refresh();
@@ -265,7 +287,7 @@ function doFillBoiler() {
   say(line);
   if (state.boiler > before) {
     const c = plotCenter(state.focus.bed, state.focus.plot);
-    addFloater(view, c.x, c.y - 52, `-1 WATER · BOILER ${state.boiler}/5`, '#c26d1e');
+    addFloater(view, c.x, Math.max(30, c.y - 160), `-1 WATER · BOILER ${state.boiler}/5`, '#c26d1e');
     sfxWater();
   } else sfxNo();
   refresh();
@@ -286,6 +308,18 @@ function doSell() {
     addFloater(view, CART_POS.x, CART_POS.y - 90, `+${value} COINS`, '#b8860b');
     sfxSell();
   } else say('The crate is empty — harvest something ripe first.');
+  refresh();
+}
+
+/** Preserve one harvested crop into a pantry jar (P): the harvest's second use. */
+function doPreserve() {
+  const before = state.jars;
+  const line = preserveCrate(state);
+  say(line);
+  if (state.jars > before) {
+    addFloater(view, CART_POS.x, CART_POS.y - 90, `+1 JAR · +${JAR_POINTS} FAIR POINTS`, '#c26d1e');
+    sfxPlant();
+  } else sfxNo();
   refresh();
 }
 
@@ -311,16 +345,49 @@ function closeSheets() {
   for (const id of ['summaryPanel', 'shopPanel', 'journalPanel', 'endPanel']) $(id).classList.remove('open');
 }
 
+/** One fair's results document: leaderboard, grade, show classes, pantry line. */
+function fairHTML(fair) {
+  const rows = fair.rows.map((row, i) => `<div class="fairRow ${row.you ? 'you' : ''}">
+    <span>${i + 1}${i === 0 ? 'ST' : i === 1 ? 'ND' : i === 2 ? 'RD' : 'TH'}</span>
+    <span>${row.name}</span><span>${row.points}</span></div>`).join('');
+  const classes = fair.classes.map((c) => `<div class="sumLine">${c.won ? '🏵 WON' : '·'} <b>${c.name.toUpperCase()}</b> — ${c.detail}</div>`).join('');
+  return `
+    <h1>🌻 ${fair.name} — DAY ${fair.day} RESULTS</h1>
+    <p class="big">${fair.points} POINTS OF ${fair.target} NEEDED — GRADE ${fair.grade} ROSETTE</p>
+    <p>${fair.doubleFamily.toUpperCase()} paid double this week · ${fair.jars} jar${fair.jars === 1 ? '' : 's'} from the pantry (+${fair.jarPoints} points)</p>
+    <h3>THE TENT — 7 GROWERS</h3>
+    <div class="fairTable">${rows}</div>
+    <h3>SHOW CLASSES</h3>
+    ${classes}
+    <p><b>${nextFairTeaser(state)}</b></p>`;
+}
+
+/** The night, bed by bed: what each named bed grew, ripened and lost. */
+function nightReportHTML(night) {
+  const beds = night.beds || night.moisture.map((m, i) => ({
+    name: BED_NAMES[i], grew: 0, ripe: 0, lost: 0, wilted: 0, moisture: m,
+  }));
+  const totalGrew = beds.reduce((n, b) => n + b.grew, 0);
+  const totalRipe = beds.reduce((n, b) => n + b.ripe, 0);
+  const totalLost = beds.reduce((n, b) => n + b.lost, 0);
+  const rows = beds.map((b) => `<div class="moistRow"><span style="width:110px">${b.name.toUpperCase()}</span>
+    <span style="width:190px">${b.grew} GREW · ${b.ripe} RIPE · ${b.lost} LOST</span>
+    <div class="moistBar"><div class="moistFill" style="width:${b.moisture}%"></div></div><span>${b.moisture}%</span></div>`).join('');
+  return `
+    <h3>THE NIGHT, BED BY BED — ${totalGrew} GREW · ${totalRipe} RIPE · ${totalLost} LOST</h3>
+    ${rows}`;
+}
+
 function renderSummary() {
-  const night = state.lastNight || { lines: [], moisture: state.beds.map((b) => Math.round(b.moisture)) };
+  const night = state.lastNight || {
+    lines: [], moisture: state.beds.map((b) => Math.round(b.moisture)), beds: null, fair: null,
+  };
   $('summarySheet').innerHTML = `
-    <h1>🌙 DAY ${state.day - 1} → DAY ${state.day}</h1>
-    <p class="big">${WEATHERS[state.calendar[state.day - 2]].glyph} The night passes over Sunward Acre.</p>
-    ${night.lines.map((line) => `<div class="sumLine">· ${line}</div>`).join('')}
-    <h3>SOIL MOISTURE CARRIED INTO TODAY</h3>
-    ${night.moisture.map((m, i) => `<div class="moistRow"><span style="width:52px">BED ${i + 1}</span><div class="moistBar"><div class="moistFill" style="width:${m}%"></div></div><span>${m}%</span></div>`).join('')}
-    <h3>TOMORROW</h3>
-    <p>${telegraphHTML()}</p>
+    ${night.fair ? fairHTML(night.fair) : `<h1>🌙 DAY ${state.day - 1} → DAY ${state.day}</h1>
+    <p class="big">${WEATHERS[state.calendar[state.day - 2]].glyph} The night passes over Sunward Acre.</p>`}
+    ${night.fair ? '' : night.lines.map((line) => `<div class="sumLine">· ${line}</div>`).join('')}
+    ${nightReportHTML(night)}
+    ${night.fair ? '' : `<h3>TOMORROW</h3><p>${telegraphHTML()}</p>`}
     <div class="rowBtns"><button id="summaryOk">START DAY ${state.day} ⏎</button></div>`;
   $('summaryPanel').classList.add('open');
   $('summaryOk').addEventListener('click', () => { closeSheets(); refresh(); });
@@ -379,7 +446,7 @@ function gradeFor() {
 }
 
 /** The counted manifest line printed at the foot of the dashboard sheets. */
-const MANIFEST_LINE = '12 CROPS · 5 GROWTH STAGES · 24 PLOTS · 4 TERRACED BEDS · 7 WEATHERS · 9 UPGRADES · 12 FEATS · 28-DAY SEASON · SUNFEST QUOTA 300';
+const MANIFEST_LINE = '12 CROPS · 5 STAGES · 24 PLOTS · 4 NAMED BEDS · 6 RIVALS · 4 FAIRS · PANTRY · 7 WEATHERS · 9 UPGRADES · 12 FEATS · 28 DAYS · QUOTA 300';
 
 function renderJournal() {
   const calCells = state.calendar.map((key, i) => {
@@ -400,6 +467,8 @@ function renderJournal() {
     <div id="calGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px">${calCells}</div>
     <h3>FEATS — ${Object.keys(state.feats).length} OF ${FEATS.length}</h3>
     <div class="featGrid">${feats}</div>
+    <h3>FAIRS — ${state.rosettes.length} OF 4 · ROSETTES ${state.rosettes.join(' · ') || '—'}</h3>
+    <div class="logList">${state.fairLog.length ? state.fairLog.map((f) => `<div>DAY ${f.day} ${f.name}: ${f.points} PTS · RANK ${f.rank}/7 · GRADE ${f.grade} · ${f.jars} JAR${f.jars === 1 ? '' : 'S'} FROM THE PANTRY</div>`).join('') : '<div>No fair held yet — the first is at the end of Day 7.</div>'}</div>
     <h3>HARVEST &amp; MARKET LOG</h3>
     <div class="logList">${state.log.length ? state.log.map((line) => `<div>${line}</div>`).join('') : '<div>Nothing harvested yet.</div>'}</div>
     <div class="sheetManifest">${MANIFEST_LINE}</div>
@@ -417,6 +486,9 @@ function renderEnd() {
       : `The cart rolls home with <b>${state.earned} coins</b> earned — ${SUNFEST_QUOTA - state.earned} short of the 300 quota. The terraces remember every dry day.`}</p>
     <div class="grade">${grade}</div>
     <p>SEASON GRADE ${grade} · Earned ${state.earned} · Purse ${state.coins} · Feats ${Object.keys(state.feats).length} / ${FEATS.length} · ${state.log.length} log entries</p>
+    <h3>THE FAIR CIRCUIT — ROSETTES ${state.rosettes.join(' · ') || 'NONE'}</h3>
+    ${state.fairLog.slice(0, -1).map((f) => `<div class="sumLine">DAY ${f.day} ${f.name}: ${f.points} PTS · RANK ${f.rank}/7 · GRADE ${f.grade}</div>`).join('')}
+    ${state.fairLog.length ? fairHTML(state.fairLog[state.fairLog.length - 1]) : ''}
     <h3>FEATS EARNED</h3>
     <div class="featGrid">${FEATS.filter((f) => state.feats[f.id]).map((f) => `<div class="feat done"><div class="fn">✓ ${f.name}</div><div class="fd">Day ${state.feats[f.id]}</div></div>`).join('') || '<p>None this season.</p>'}</div>
     <div class="rowBtns"><button id="againBtn">PLANT A NEW SEASON ⏎</button></div>`;
@@ -459,6 +531,7 @@ document.addEventListener('keydown', (event) => {
     case 'g': case 'G': moveScarecrow(); return;
     case 'b': case 'B': doFeedBirds(); return;
     case 'f': case 'F': doFillBoiler(); return;
+    case 'p': case 'P': doPreserve(); return;
     default: {
       const idx = SEED_KEYS.indexOf(key);
       if (idx >= 0) { state.selectedSeed = CROPS[idx].id; say(`Selected ${CROPS[idx].name} seed — ${CROPS[idx].days} days to ripe, sells ${CROPS[idx].sell}.`); }
@@ -487,6 +560,7 @@ canvas.addEventListener('click', (event) => {
 
 $('endDayBtn').addEventListener('click', () => { unlockAudio(); if (!state.over) doEndDay(); });
 $('sellBtn').addEventListener('click', () => { unlockAudio(); doSell(); });
+$('preserveBtn').addEventListener('click', () => { unlockAudio(); doPreserve(); });
 $('shopBtn').addEventListener('click', () => { unlockAudio(); renderShop(); });
 $('journalBtn').addEventListener('click', () => { unlockAudio(); renderJournal(); });
 $('startBtn').addEventListener('click', () => { unlockAudio(); $('titleScreen').classList.remove('open'); });

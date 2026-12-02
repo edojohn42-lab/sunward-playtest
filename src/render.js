@@ -4,7 +4,7 @@
 // object (floaters, particles, watering pose) and never changes the game.
 
 import { CROP_BY_ID } from './crops.js';
-import { BED_COUNT, PLOTS_PER_BED, stageAt } from './garden.js';
+import { BED_COUNT, BED_NAMES, PLOTS_PER_BED, stageAt } from './garden.js';
 
 export const VIEW_W = 1160;
 export const VIEW_H = 660;
@@ -16,11 +16,16 @@ const TERRACE_STEP = 126;
 export function plotCenter(bed, plot) {
   return { x: 158 + plot * 156 + (bed % 2 ? 26 : 0), y: TERRACE_TOP + bed * TERRACE_STEP + 52 };
 }
-/** Where the gardener stands to tend a plot: on the path just in front of it. */
+/** Where the gardener stands to tend a plot: on the path between two plots,
+ *  so his (much bigger) frame never hides the crop he is tending. */
 export function gardenerSpot(bed, plot) {
   const c = plotCenter(bed, plot);
-  return { x: c.x + 34, y: TERRACE_TOP + bed * TERRACE_STEP + 108 };
+  return { x: c.x + 78, y: TERRACE_TOP + bed * TERRACE_STEP + 108 };
 }
+
+/** How big the gardener is drawn: about twice the v1 figure, so he reads as
+ *  the game's main character instead of getting lost between the beds. */
+export const GARDENER_SCALE = 2.0;
 /** The market cart's crate, where sale floaters rise from. */
 export const CART_POS = { x: 1086, y: 150 };
 /** The well, at the left of the top terrace. */
@@ -76,7 +81,10 @@ function drawPlant(ctx, crop, stage, cx, soilY, wilted, t) {
   const fruit = crop.fruit;
   ctx.save();
   ctx.translate(cx, soilY);
-  ctx.scale(1.55, 1.55);
+  // Ripe crops stand taller than the rest, so a ripe bed reads from across
+  // the frame — the gardener's work has a visible payoff.
+  const scale = stage >= 4 ? 1.8 : 1.55;
+  ctx.scale(scale, scale);
   if (stage === 0) { // Seed: three pale dots in the soil.
     ctx.fillStyle = '#e8dcc0';
     for (const dx of [-12, 0, 12]) { ctx.beginPath(); ctx.arc(dx, -2, 4, 0, Math.PI * 2); ctx.fill(); }
@@ -190,7 +198,11 @@ function drawPlant(ctx, crop, stage, cx, soilY, wilted, t) {
   ctx.restore();
 }
 
-/** The gardener: big straw hat, terracotta shirt, can in hand when pouring. */
+/**
+ * The gardener: wide straw hat with a sunflower pin (his signature), a yellow
+ * scarf at the neck, terracotta shirt, big blue can in hand when pouring.
+ * Drawn in local space about 104 tall; the caller scales him up ~2x.
+ */
 function drawGardener(ctx, x, y, pouring, t) {
   const bob = pouring ? 0 : Math.sin(t / 320) * 1.4;
   const top = y - 104 + bob;
@@ -198,10 +210,32 @@ function drawGardener(ctx, x, y, pouring, t) {
   ctx.fillRect(x - 13, y - 34, 10, 32);
   ctx.fillRect(x + 4, y - 34, 10, 32);
   roundRect(ctx, x - 19, top + 26, 38, 40, 9, '#c65a2e'); // shirt
-  ctx.fillStyle = '#f2c14e'; // face
+  ctx.fillStyle = '#a34a24'; // belt line, so the shirt is not one flat block
+  ctx.fillRect(x - 19, top + 52, 38, 4);
+  ctx.fillStyle = '#f2c14e'; // the yellow scarf, his one accent of his own
+  ctx.fillRect(x - 14, top + 22, 28, 7);
+  // The face is peach, the hat is straw yellow — different colours, so the
+  // head reads at a glance instead of melting into one yellow blob.
+  ctx.fillStyle = '#f2b98a'; // face
   ctx.beginPath(); ctx.arc(x, top + 14, 13, 0, Math.PI * 2); ctx.fill();
-  ellipse(ctx, x, top + 6, 24, 7, '#e8b93b'); // straw hat brim
-  ellipse(ctx, x, top + 1, 12, 7, '#f0cd55'); // crown
+  ctx.fillStyle = '#2e2418'; // eyes and smile
+  ctx.beginPath(); ctx.arc(x - 5, top + 12, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x + 5, top + 12, 1.8, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#2e2418';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(x, top + 16, 5, 0.3, Math.PI - 0.3); ctx.stroke();
+  ellipse(ctx, x, top + 4, 24, 7, '#e8b93b'); // straw hat brim, above the face
+  ellipse(ctx, x, top - 1, 12, 7, '#f0cd55'); // crown
+  // The sunflower pin on the hat: five petals around a brown centre.
+  ctx.fillStyle = '#f6c945';
+  for (let p = 0; p < 5; p += 1) {
+    const a = (p / 5) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.arc(x + 17 + Math.cos(a) * 4, top - 4 + Math.sin(a) * 4, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#7a4a12';
+  ctx.beginPath(); ctx.arc(x + 17, top - 4, 2.6, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = '#a34a24'; // arm to the can
   ctx.lineWidth = 7;
   ctx.beginPath();
@@ -275,14 +309,6 @@ export function drawGarden(ctx, state, view, now) {
     }
     roundRect(ctx, 30, top + 26, VIEW_W - 190, 52, 12, '#8a5a33');
     roundRect(ctx, 30, top + 30, VIEW_W - 190, 8, 4, '#9c6c3d');
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = '700 13px system-ui, sans-serif';
-    ctx.fillText(`BED ${b + 1}`, 40, top + 20);
-    // Soil moisture bar under the bed's label.
-    roundRect(ctx, 96, top + 10, 110, 9, 4, 'rgba(0,0,0,0.25)');
-    roundRect(ctx, 96, top + 10, Math.max(6, state.beds[b].moisture * 1.1), 9, 4, state.beds[b].moisture < 15 ? '#d94f30' : '#3f8fd2');
-    ctx.fillStyle = 'rgba(255,255,255,0.9)';
-    ctx.fillText(`${Math.round(state.beds[b].moisture)}%`, 212, top + 20);
     for (let p = 0; p < PLOTS_PER_BED; p += 1) {
       const c = plotCenter(b, p);
       ellipse(ctx, c.x, c.y + 16, 62, 15, '#75502c');
@@ -298,6 +324,15 @@ export function drawGarden(ctx, state, view, now) {
         ctx.stroke();
       }
     }
+    // The bed's name and moisture bar, drawn AFTER the plants so a tall crop
+    // can never hide them.
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = '700 13px system-ui, sans-serif';
+    ctx.fillText(`BED ${b + 1} · ${BED_NAMES[b].toUpperCase()}`, 40, top + 20);
+    roundRect(ctx, 250, top + 10, 110, 9, 4, 'rgba(0,0,0,0.25)');
+    roundRect(ctx, 250, top + 10, Math.max(6, state.beds[b].moisture * 1.1), 9, 4, state.beds[b].moisture < 15 ? '#d94f30' : '#3f8fd2');
+    ctx.fillStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillText(`${Math.round(state.beds[b].moisture)}%`, 366, top + 20);
     if (state.beds[b].sprinkler) { // Sprinkler arc at the bed's right end.
       ctx.fillStyle = '#3f7fbf';
       ctx.fillRect(VIEW_W - 176, top + 58, 8, 16);
@@ -355,7 +390,7 @@ export function drawGarden(ctx, state, view, now) {
   const pouring = view.wateringBed === state.focus.bed && t < view.wateringUntil;
   ctx.save();
   ctx.translate(view.gardener.x, view.gardener.y);
-  ctx.scale(1.14, 1.14);
+  ctx.scale(GARDENER_SCALE, GARDENER_SCALE);
   drawGardener(ctx, 0, 0, pouring, t);
   ctx.restore();
 

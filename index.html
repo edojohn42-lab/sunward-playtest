@@ -111,7 +111,8 @@
   /* ---- footer manifest ---- */
   #manifest {
     background: #2e2418; color: #ffe9a8; display: flex; align-items: center; justify-content: center;
-    font-weight: 900; letter-spacing: 1.2px; font-size: 14.5px; padding: 0 10px; text-align: center;
+    font-weight: 900; letter-spacing: 0.8px; font-size: 13px; padding: 0 10px; text-align: center;
+    white-space: nowrap; overflow: hidden;
   }
   /* ---- overlays ---- */
   .overlay {
@@ -153,6 +154,12 @@
   .logList div { padding: 2px 0; border-bottom: 1px dotted #e3d3a0; }
   .sheet .rowBtns { display: flex; gap: 10px; margin-top: 14px; }
   .sheet .rowBtns button { flex: 1; font-size: 16px; padding: 10px; }
+  /* ---- fair table ---- */
+  .fairTable { border: 2px solid #d9a441; border-radius: 10px; overflow: hidden; font-size: 15px; font-weight: 800; }
+  .fairRow { display: grid; grid-template-columns: 56px 1fr 90px; gap: 8px; padding: 5px 12px; background: #fff; border-bottom: 1px dashed #e3d3a0; }
+  .fairRow:last-child { border-bottom: none; }
+  .fairRow span:last-child { text-align: right; }
+  .fairRow.you { background: #ffe9b8; color: #8a4a12; }
   .grade { font-size: 64px; font-weight: 900; color: var(--terra); line-height: 1; }
   .sheetManifest {
     margin-top: 14px; background: #2e2418; color: #ffe9a8; border-radius: 9px;
@@ -219,6 +226,7 @@
         <h2>🧺 HARVEST CRATE</h2>
         <div id="crateList"></div>
         <button id="sellBtn">SELL THE CRATE (S)</button>
+        <button id="preserveBtn" style="width:100%;margin-top:6px;background:#e8c96a">PRESERVE A JAR (P) — +8 FAIR POINTS</button>
       </section>
       <section class="panel">
         <h2>🏆 FEATS <span id="featCount"></span> · 📖 JOURNAL</h2>
@@ -230,15 +238,15 @@
     </aside>
   </div>
 
-  <footer id="manifest">12 CROPS · 5 GROWTH STAGES · 24 PLOTS IN 4 TERRACED BEDS · SOIL THAT REMEMBERS · 7 WEATHERS · 9 UPGRADES · 12 FEATS · 28-DAY SEASON · SUNFEST QUOTA 300</footer>
+  <footer id="manifest">12 CROPS · 5 STAGES · 24 PLOTS · 4 NAMED BEDS · 6 RIVALS · 4 FAIRS · PANTRY · 7 WEATHERS · 9 UPGRADES · 12 FEATS · 28 DAYS · QUOTA 300</footer>
 </div>
 
 <div class="overlay" id="titleScreen">
   <div class="sheet">
     <h1>☀ SUNWARD ACRE</h1>
     <p class="big">A terraced sun-garden above a sea of cloud. Twenty-eight days to the Sunfest — earn <b>300 coins</b> of harvest sales before the cart rolls home.</p>
-    <p><b>12 crops</b> in 3 families ripen on 2-, 4-, 7- and 10-day schedules through <b>5 growth stages</b>. Soil moisture carries from day to day: rain is a gift, drought a threat, and a bed left dry wilts, then dies. Watch tomorrow's weather on the calendar — crows, beetles and storms are always telegraphed a day ahead.</p>
-    <p><kbd>←→↑↓</kbd> / <kbd>WASD</kbd> move between plots · <kbd>E</kbd> plant / water / harvest · <kbd>Q</kbd> water the bed · <kbd>1–=</kbd> choose a seed · <kbd>S</kbd> sell the crate · <kbd>M</kbd> market · <kbd>J</kbd> journal · <kbd>G</kbd> move the scarecrow · <kbd>B</kbd> scatter a seed to the birds (they answer tonight's pests) · <kbd>F</kbd> fill the Sunfest boiler (5 kettles = 50 coins) · <kbd>N</kbd> end the day. The mouse works too: click a plot to tend it.</p>
+    <p><b>12 crops</b> in 3 families ripen on 2-, 4-, 7- and 10-day schedules through <b>5 growth stages</b> on four named beds — Sun Terrace, Clover Step, Dew Hollow, High Bed. Soil moisture carries from day to day: rain is a gift, drought a threat, and a bed left dry wilts, then dies. Every week ends in a <b>Garden Fair</b> against six named rival growers, and surplus harvest can be <b>preserved into pantry jars</b> for fair points. Watch tomorrow's weather on the calendar — crows, beetles and storms are always telegraphed a day ahead.</p>
+    <p><kbd>←→↑↓</kbd> / <kbd>WASD</kbd> move between plots · <kbd>E</kbd> plant / water / harvest · <kbd>Q</kbd> water the bed · <kbd>1–=</kbd> choose a seed · <kbd>S</kbd> sell the crate · <kbd>P</kbd> preserve a jar (+8 fair points) · <kbd>M</kbd> market · <kbd>J</kbd> journal · <kbd>G</kbd> move the scarecrow · <kbd>B</kbd> scatter a seed to the birds (they answer tonight's pests) · <kbd>F</kbd> fill the Sunfest boiler (5 kettles = 50 coins) · <kbd>N</kbd> end the day. The mouse works too: click a plot to tend it.</p>
     <div class="rowBtns"><button id="startBtn">START PLANTING ⏎</button></div>
   </div>
 </div>

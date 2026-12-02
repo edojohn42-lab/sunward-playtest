@@ -60,3 +60,50 @@ export function phaseOf(day) {
   if (day <= 19) return 'High Summer';
   return 'Sunfest Run';
 }
+
+/* ---------------- the fair circuit ---------------- */
+
+/**
+ * The three weekly Garden Fairs, held at the end of Days 7, 14 and 21; the
+ * Sunfest on Day 28 is the fourth and final fair. A fair's target is the
+ * points a strong week should earn; one crop family pays double fair points
+ * in each fair week, so the teaser always names a real, live rule.
+ */
+/**
+ * Fair targets: what a good week typically earns. Market days fall every 4
+ * days and fair weeks every 7, so weeks hold one or two big sales and the
+ * totals grow as the terraces fill — the canonical run scores ~60 in week 1,
+ * ~415 in week 2, ~1060 in week 3 and ~1970 in the Sunfest week. Rivals
+ * scale off the same targets, so every fair table stays competitive; a week
+ * can still be lost (a D is a real outcome, not a bug).
+ */
+export const FAIR_DAYS = [7, 14, 21];
+export const FAIR_TARGETS = { 7: 60, 14: 440, 21: 1100, 28: 1900 };
+export const FAIR_DOUBLE_FAMILY = { 7: 'Roots', 14: 'Greens', 21: 'Fruits', 28: 'Roots' };
+export const FAIR_NAMES = {
+  7: 'THE FIRST BLOOM FAIR',
+  14: 'THE HIGH SUMMER FAIR',
+  21: 'THE HARVEST MOON FAIR',
+  28: 'THE SUNFEST',
+};
+
+/** The six rival growers, in the order the fair table seeds them. All names are our own. */
+export const RIVALS = [
+  { name: 'Mara Thistle', base: 0.98 },
+  { name: 'Bramwell Oakes', base: 0.92 },
+  { name: 'Sister Lark', base: 0.86 },
+  { name: 'Joss Merrick', base: 0.80 },
+  { name: 'Petra Vale', base: 0.74 },
+  { name: 'Granny Sorrel', base: 0.68 },
+];
+
+/**
+ * A rival's fair score: the fair's target times their base, jittered by a
+ * deterministic draw from the season seed, so the same season always deals
+ * the same table and the numbers are never hand-picked.
+ */
+export function rivalScore(seed, fairDay, rivalIndex) {
+  const rand = rng(seed * 1000 + fairDay * 31 + rivalIndex * 7);
+  const jitter = 0.92 + rand() * 0.16;
+  return Math.round(FAIR_TARGETS[fairDay] * RIVALS[rivalIndex].base * jitter);
+}

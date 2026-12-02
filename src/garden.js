@@ -3,11 +3,15 @@
 // growing overnight, wilting, harvesting. The renderer and panels only read this state.
 
 import { CROP_BY_ID, stageOf } from './crops.js';
-import { SEASON_DAYS, SUNFEST_QUOTA, WEATHERS, makeCalendar } from './season.js';
+import { FAIR_DAYS, SEASON_DAYS, SUNFEST_QUOTA, WEATHERS, makeCalendar } from './season.js';
+import { JAR_POINTS, JAR_SUNFEST_COINS, settleFair } from './fairs.js';
 
 export const BED_COUNT = 4;
 export const PLOTS_PER_BED = 6;
 export const PLOT_COUNT = BED_COUNT * PLOTS_PER_BED;
+
+/** The four beds' own names — the night report and the fair sheets use them. */
+export const BED_NAMES = ['Sun Terrace', 'Clover Step', 'Dew Hollow', 'High Bed'];
 
 /** Watering-can tiers: charges refilled every morning. Index = owned tier. */
 export const CAN_TIERS = [
@@ -75,6 +79,14 @@ export function createGarden(seed) {
     lastNight: null, // day-end summary of the night just passed
     over: false,
     won: false,
+    // The fair circuit's weekly tally, reset by settleFair after each fair.
+    weekPoints: 0, // fair points earned this week (sales + jars, doubled family counts twice)
+    weekJars: 0, // jars preserved this week
+    weekBestSale: 0, // biggest single crate sale this week (Heaviest Truss)
+    weekFruitHarvest: 0, // fruit-family crops harvested this week (Best Berries)
+    jars: 0, // jars in the pantry, carried to the Sunfest
+    rosettes: [], // rosette grade per fair, in fair order
+    fairLog: [], // settled fair results, in fair order
   };
 }
 
@@ -149,6 +161,7 @@ export function harvest(state, bed, plot) {
   state.beds[bed].plots[plot] = null;
   if (cell.bruised) state.harvestBruised[cell.cropId] = (state.harvestBruised[cell.cropId] || 0) + 1;
   else state.harvest[cell.cropId] = (state.harvest[cell.cropId] || 0) + 1;
+  if (crop.family === 'Fruits') state.weekFruitHarvest += 1;
   state.familiesHarvested[crop.family] = true;
   const w = weatherOf(state);
   if (w.rain > 0) unlockFeat(state, 'rain-dancer');
@@ -157,6 +170,26 @@ export function harvest(state, bed, plot) {
   state.log.push(`Day ${state.day}: harvested ${crop.name}${cell.bruised ? ' (bruised)' : ''}`);
   checkFeats(state);
   return `Harvested ${crop.name} — take it to the cart to sell.`;
+}
+
+/**
+ * Preserve one harvested crop into a pantry jar: the harvest's second use.
+ * A jar is worth 8 fair points in the week it is put up, and 6 coins at the
+ * Sunfest. Always the cheapest crop in the crate — a jar is for surplus, and
+ * no gardener pickles their prize Sunmelon for 8 points.
+ */
+export function preserveCrate(state) {
+  const cheapest = Object.keys(state.harvest)
+    .sort((a, z) => CROP_BY_ID[a].sell - CROP_BY_ID[z].sell)[0];
+  if (!cheapest) return 'The crate is empty — harvest something ripe first, then preserve it.';
+  state.harvest[cheapest] -= 1;
+  if (state.harvest[cheapest] === 0) delete state.harvest[cheapest];
+  const picked = cheapest;
+  state.jars += 1;
+  state.weekJars += 1;
+  state.weekPoints += JAR_POINTS;
+  state.log.push(`Day ${state.day}: preserved a jar of ${CROP_BY_ID[picked].name} (+${JAR_POINTS} fair points)`);
+  return `Preserved a jar of ${CROP_BY_ID[picked].name} — +${JAR_POINTS} fair points this week, and jars pay ${JAR_SUNFEST_COINS} coins each at the Sunfest. Pantry: ${state.jars} jar${state.jars === 1 ? '' : 's'}.`;
 }
 
 /** The one context action: plant an empty plot, water a thirsty bed, harvest a ripe crop. */
@@ -174,6 +207,9 @@ export function tendPlot(state, bed, plot) {
 export function advanceDay(state) {
   const lines = [];
   const today = weatherOf(state);
+  const endedDay = state.day;
+  // Per-bed night report: what each named bed grew, ripened and lost.
+  const bedStats = BED_NAMES.map((name) => ({ name, grew: 0, ripe: 0, lost: 0, wilted: 0 }));
 
   // Rain falls on every bed before anything grows.
   const rain = Math.max(today.rain, 0);
@@ -193,15 +229,17 @@ export function advanceDay(state) {
       else if (bed.moisture >= MOIST_HALF) { cell.progress += 0.5; }
       else {
         cell.dryDays += 1;
-        if (cell.dryDays >= 3) { bed.plots[p] = null; died += 1; continue; }
+        if (cell.dryDays >= 3) { bed.plots[p] = null; died += 1; bedStats[b].lost += 1; continue; }
       }
       const after = stageOf(cell.progress, CROP_BY_ID[cell.cropId].days);
       if (after > before) {
         grew += 1;
+        bedStats[b].grew += 1;
+        if (after === 4) bedStats[b].ripe += 1;
         if (before < 1 && after >= 1) unlockFeat(state, 'first-sprout');
-        lines.push(`${CROP_BY_ID[cell.cropId].name} (bed ${b + 1}) reached ${['Seed', 'Sprout', 'Leafing', 'Budding', 'Ripe'][after]}.`);
+        lines.push(`${CROP_BY_ID[cell.cropId].name} (${BED_NAMES[b]}) reached ${['Seed', 'Sprout', 'Leafing', 'Budding', 'Ripe'][after]}.`);
       }
-      if (cell.dryDays === 2) wilted += 1;
+      if (cell.dryDays === 2) { wilted += 1; bedStats[b].wilted += 1; }
     }
   }
 
@@ -231,7 +269,7 @@ export function advanceDay(state) {
       state.beds[b].plots.forEach((cell, p) => {
         if (cell && cell.progress > bestProgress) { bestProgress = cell.progress; best = p; }
       });
-      if (best >= 0) { state.beds[b].plots[best] = null; taken += 1; }
+      if (best >= 0) { state.beds[b].plots[best] = null; taken += 1; bedStats[b].lost += 1; }
     }
     if (taken) lines.push(`Crows at dawn took ${taken} crop${taken > 1 ? 's' : ''} from unguarded beds.`);
     else lines.push('Crows circled at dawn but found every bed guarded.');
@@ -258,6 +296,8 @@ export function advanceDay(state) {
 
   state.day += 1;
   state.canLeft = CAN_TIERS[state.canTier].charges;
+  let fair = null;
+  if (FAIR_DAYS.includes(endedDay)) fair = settleFair(state, endedDay);
   if (state.day > SEASON_DAYS) {
     state.day = SEASON_DAYS;
     state.over = true;
@@ -267,11 +307,23 @@ export function advanceDay(state) {
       state.coins += 50;
       lines.push('The Sunfest boiler, filled kettle by kettle all season, steams out its 50-coin bonus.');
     }
+    if (state.jars > 0) {
+      const jarCoins = state.jars * JAR_SUNFEST_COINS;
+      state.earned += jarCoins;
+      state.coins += jarCoins;
+      lines.push(`The pantry opens at the Sunfest: ${state.jars} jar${state.jars === 1 ? '' : 's'} sell for ${jarCoins} coins.`);
+    }
+    fair = settleFair(state, SEASON_DAYS);
     state.won = state.earned >= SUNFEST_QUOTA;
     unlockFeat(state, 'season-end');
     if (state.won) unlockFeat(state, 'quota');
   }
-  state.lastNight = { lines, moisture: state.beds.map((bed) => Math.round(bed.moisture)) };
+  state.lastNight = {
+    lines,
+    moisture: state.beds.map((bed) => Math.round(bed.moisture)),
+    beds: bedStats.map((s, i) => ({ ...s, moisture: Math.round(state.beds[i].moisture) })),
+    fair,
+  };
   checkFeats(state);
   return state.lastNight;
 }

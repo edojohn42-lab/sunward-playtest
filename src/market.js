@@ -3,7 +3,7 @@
 // and with the Market Stall upgrade; bruised crops always sell for half.
 
 import { CROPS } from './crops.js';
-import { MARKET_BONUS, SEASON_DAYS, isMarketDay } from './season.js';
+import { FAIR_DOUBLE_FAMILY, MARKET_BONUS, SEASON_DAYS, isMarketDay } from './season.js';
 import { CAN_TIERS, checkFeats } from './garden.js';
 
 /** The nine tool upgrades, in shop order. `bed` items are bought once per bed. */
@@ -42,16 +42,45 @@ export function crateValue(state) {
   return total;
 }
 
+/**
+ * Fair points for a crate sale: one point per coin, doubled for crops of the
+ * fair week's doubled family. Bruised crops count at their halved price.
+ * Computed from the crate's real contents before it is cleared.
+ */
+export function cratePoints(state) {
+  const doubled = FAIR_DOUBLE_FAMILY[nextFairDay(state.day)] || 'Roots';
+  let points = 0;
+  for (const crop of CROPS) {
+    const good = state.harvest[crop.id] || 0;
+    const bruised = state.harvestBruised[crop.id] || 0;
+    const mult = crop.family === doubled ? 2 : 1;
+    points += good * sellPrice(state, crop) * mult;
+    points += bruised * Math.max(1, Math.floor(sellPrice(state, crop) / 2)) * mult;
+  }
+  return points;
+}
+
+/** The fair day the current week's points belong to (7, 14, 21, or the Sunfest 28). */
+export function nextFairDay(day) {
+  if (day <= 7) return 7;
+  if (day <= 14) return 14;
+  if (day <= 21) return 21;
+  return 28;
+}
+
 /** Sell the whole crate. Returns the coins gained. */
 export function sellCrate(state) {
   const value = crateValue(state);
   if (value <= 0) return 0;
+  const points = cratePoints(state);
   state.coins += value;
   state.earned += value;
+  state.weekPoints += points;
+  state.weekBestSale = Math.max(state.weekBestSale, value);
   state.harvest = {};
   state.harvestBruised = {};
   if (isMarketDay(state.day)) state.feats['market-day'] = state.feats['market-day'] || state.day;
-  state.log.push(`Day ${state.day}: sold the crate for ${value} coins${isMarketDay(state.day) ? ' (market day +25%)' : ''}`);
+  state.log.push(`Day ${state.day}: sold the crate for ${value} coins (+${points} fair points)${isMarketDay(state.day) ? ' (market day +25%)' : ''}`);
   checkFeats(state);
   return value;
 }
