@@ -1,14 +1,21 @@
-// garden.js — the garden itself: four terraced beds of six plots, the soil moisture each
-// bed carries from day to day, and every rule that changes a plant — planting, watering,
-// growing overnight, wilting, harvesting. The renderer and panels only read this state.
+// garden.js — the garden itself: four terraced beds of eight plots, the soil moisture each
+// bed carries from day to day, the sun tank that catches the rain and releases it at dusk
+// (SUNFALL), and every rule that changes a plant — planting, watering, growing overnight,
+// wilting, harvesting. The renderer and panels only read this state.
 
 import { CROP_BY_ID, stageOf } from './crops.js';
-import { FAIR_DAYS, SEASON_DAYS, SUNFEST_QUOTA, WEATHERS, makeCalendar } from './season.js';
-import { JAR_POINTS, JAR_SUNFEST_COINS, settleFair } from './fairs.js';
+import { FAIR_DAYS, SEASON_DAYS, SEASON_TURN, SUNFEST_QUOTA, WEATHERS, makeCalendar } from './season.js';
+import { JAR_SUNFEST_COINS, JAR_TYPES, settleFair } from './fairs.js';
 
 export const BED_COUNT = 4;
-export const PLOTS_PER_BED = 6;
+export const PLOTS_PER_BED = 8;
 export const PLOT_COUNT = BED_COUNT * PLOTS_PER_BED;
+
+/** Water the sun tank holds before the Sun Tank upgrade (the upgrade raises it). */
+export const TANK_BASE_CAP = 60;
+export const TANK_UPGRADED_CAP = 140;
+/** A bed's SUNFALL share stops here — the tank tops beds up, never floods them. */
+export const SUNFALL_TARGET = 85;
 
 /** The four beds' own names — the night report and the fair sheets use them. */
 export const BED_NAMES = ['Sun Terrace', 'Clover Step', 'Dew Hollow', 'High Bed'];
@@ -29,20 +36,28 @@ export const MOIST_FULL = 35;
 /** Moisture at or above this grows a crop half a step; below it, the crop goes thirsty. */
 export const MOIST_HALF = 15;
 
-/** The twelve feats, in journal order. `test` reads the state after any change. */
+/** The twenty feats, in journal order. Event feats unlock where they happen. */
 export const FEATS = [
   { id: 'first-sprout', name: 'First Sprout', hint: 'See a crop reach Sprout' },
   { id: 'first-harvest', name: 'First Harvest', hint: 'Harvest any ripe crop' },
-  { id: 'full-house', name: 'Full House', hint: 'All 24 plots planted at once' },
+  { id: 'full-house', name: 'Full House', hint: 'All 32 plots planted at once' },
   { id: 'five-stages', name: 'Five Seasons in One Bed', hint: 'One bed shows all 5 stages at once' },
   { id: 'rain-dancer', name: 'Rain Dancer', hint: 'Harvest on a rain or storm day' },
   { id: 'market-day', name: 'Market Timing', hint: 'Sell on a market day (+25%)' },
   { id: 'all-families', name: 'Three Families', hint: 'Harvest one crop of each family' },
   { id: 'coin-100', name: '100 Coins Earned', hint: 'Earn 100 lifetime coins' },
   { id: 'sunmelon', name: 'The Royal Itself', hint: 'Harvest a Sunmelon Royal' },
-  { id: 'early-quota', name: 'Early Sunfest', hint: 'Reach the quota by Day 21' },
-  { id: 'quota', name: 'Sunfest Quota', hint: 'Earn 300 lifetime coins' },
-  { id: 'season-end', name: 'Season Complete', hint: 'Play to the Sunfest on Day 28' },
+  { id: 'early-quota', name: 'Early Sunfest', hint: 'Reach the quota by Day 49' },
+  { id: 'quota', name: 'Sunfest Quota', hint: 'Earn 6,500 lifetime coins' },
+  { id: 'season-end', name: 'Year Complete', hint: 'Play to the Sunfest on Day 56' },
+  { id: 'sunfall', name: 'Sunfall Witness', hint: 'See the sun tank release 15+ water at dusk' },
+  { id: 'two-seasons', name: 'The Season Turn', hint: 'Reach the Harvest Moon on Day 29' },
+  { id: 'jar-rainbow', name: 'The Full Pantry', hint: 'Preserve all 6 jar types' },
+  { id: 'fair-crown', name: 'Rosette Winner', hint: 'Take rank 1 at any fair' },
+  { id: 'nemesis-down', name: 'Nemesis Answered', hint: 'Win a fair Mara Thistle came hunting at' },
+  { id: 'rule-harvest', name: 'Rule Keeper', hint: 'Harvest a crop with a rule of its own' },
+  { id: 'big-crate', name: 'The Heavy Cart', hint: 'Sell one crate for 200+ coins' },
+  { id: 'storm-clean', name: 'Storm Clean', hint: 'Harvest a ripe crop unbruised the morning after a storm' },
 ];
 
 /** A fresh garden on Day 1 of a season dealt from `seed`. */
@@ -61,7 +76,10 @@ export function createGarden(seed) {
     earned: 0, // lifetime coins from sales — the Sunfest quota counts this
     canTier: 0,
     canLeft: CAN_TIERS[0].charges,
-    seeds: { sunradish: 3, cloudpea: 2, dewberry: 2, sunroot: 1 },
+    seeds: { dawnradish: 2, sunradish: 3, cloudpea: 2, dewberry: 2, sunroot: 1 },
+    tank: 0, // water the sun tank holds, caught from the rain and released at dusk
+    tankCap: TANK_BASE_CAP,
+    sluice: false, // the Brass Sluice: on SUNFALL nights the beds dry at half rate
     harvest: {}, // cropId -> count waiting at the cart
     harvestBruised: {}, // cropId -> storm-bruised count, sells for half
     beds,
@@ -79,12 +97,16 @@ export function createGarden(seed) {
     lastNight: null, // day-end summary of the night just passed
     over: false,
     won: false,
+    seedPage: 0, // which page of twelve the seed keys are pointing at
     // The fair circuit's weekly tally, reset by settleFair after each fair.
     weekPoints: 0, // fair points earned this week (sales + jars, doubled family counts twice)
     weekJars: 0, // jars preserved this week
+    weekJarPoints: 0, // fair points those jars carried (jar types differ)
     weekBestSale: 0, // biggest single crate sale this week (Heaviest Truss)
     weekFruitHarvest: 0, // fruit-family crops harvested this week (Best Berries)
+    weekFamilyHarvest: {}, // family -> crops harvested this week (the nemesis reads this)
     jars: 0, // jars in the pantry, carried to the Sunfest
+    pantry: {}, // jar type -> jars of that kind in the pantry
     rosettes: [], // rosette grade per fair, in fair order
     fairLog: [], // settled fair results, in fair order
   };
@@ -162,10 +184,13 @@ export function harvest(state, bed, plot) {
   if (cell.bruised) state.harvestBruised[cell.cropId] = (state.harvestBruised[cell.cropId] || 0) + 1;
   else state.harvest[cell.cropId] = (state.harvest[cell.cropId] || 0) + 1;
   if (crop.family === 'Fruits') state.weekFruitHarvest += 1;
+  state.weekFamilyHarvest[crop.family] = (state.weekFamilyHarvest[crop.family] || 0) + 1;
   state.familiesHarvested[crop.family] = true;
   const w = weatherOf(state);
   if (w.rain > 0) unlockFeat(state, 'rain-dancer');
   if (cell.cropId === 'sunmelon') unlockFeat(state, 'sunmelon');
+  if (crop.rule) unlockFeat(state, 'rule-harvest');
+  if (!cell.bruised && state.day >= 2 && state.calendar[state.day - 2] === 'STORM') unlockFeat(state, 'storm-clean');
   unlockFeat(state, 'first-harvest');
   state.log.push(`Day ${state.day}: harvested ${crop.name}${cell.bruised ? ' (bruised)' : ''}`);
   checkFeats(state);
@@ -174,9 +199,10 @@ export function harvest(state, bed, plot) {
 
 /**
  * Preserve one harvested crop into a pantry jar: the harvest's second use.
- * A jar is worth 8 fair points in the week it is put up, and 6 coins at the
- * Sunfest. Always the cheapest crop in the crate — a jar is for surplus, and
- * no gardener pickles their prize Sunmelon for 8 points.
+ * The crop decides the jar — roots pickle, berries jam, melons marmalade —
+ * and each of the six jar types carries its own fair points in the week it
+ * is put up, plus 6 coins at the Sunfest. Always the cheapest crop in the
+ * crate: a jar is for surplus, and no gardener pickles a prize Sunmelon.
  */
 export function preserveCrate(state) {
   const cheapest = Object.keys(state.harvest)
@@ -184,12 +210,16 @@ export function preserveCrate(state) {
   if (!cheapest) return 'The crate is empty — harvest something ripe first, then preserve it.';
   state.harvest[cheapest] -= 1;
   if (state.harvest[cheapest] === 0) delete state.harvest[cheapest];
-  const picked = cheapest;
+  const crop = CROP_BY_ID[cheapest];
+  const jar = JAR_TYPES[crop.jar];
   state.jars += 1;
+  state.pantry[crop.jar] = (state.pantry[crop.jar] || 0) + 1;
   state.weekJars += 1;
-  state.weekPoints += JAR_POINTS;
-  state.log.push(`Day ${state.day}: preserved a jar of ${CROP_BY_ID[picked].name} (+${JAR_POINTS} fair points)`);
-  return `Preserved a jar of ${CROP_BY_ID[picked].name} — +${JAR_POINTS} fair points this week, and jars pay ${JAR_SUNFEST_COINS} coins each at the Sunfest. Pantry: ${state.jars} jar${state.jars === 1 ? '' : 's'}.`;
+  state.weekJarPoints += jar.points;
+  state.weekPoints += jar.points;
+  state.log.push(`Day ${state.day}: preserved ${crop.name} as ${jar.name} (+${jar.points} fair points)`);
+  checkFeats(state);
+  return `Preserved ${crop.name} as ${jar.name} — +${jar.points} fair points this week, and jars pay ${JAR_SUNFEST_COINS} coins each at the Sunfest. Pantry: ${state.jars} jar${state.jars === 1 ? '' : 's'}, ${Object.keys(state.pantry).length} of 6 kinds.`;
 }
 
 /** The one context action: plant an empty plot, water a thirsty bed, harvest a ripe crop. */
@@ -215,7 +245,37 @@ export function advanceDay(state) {
   const rain = Math.max(today.rain, 0);
   if (rain > 0) for (const bed of state.beds) bed.moisture = Math.min(100, bed.moisture + rain);
 
-  // Growth: a crop drinks from its own bed's moisture.
+  // The sun tank catches the day's rain off the terrace roofs, then SUNFALL:
+  // at dusk it releases down the terraces — an even share per bed, each bed
+  // topped toward SUNFALL_TARGET, leftovers rolling to the next bed down —
+  // before the night's growth drinks.
+  if (rain > 0) state.tank = Math.min(state.tankCap, state.tank + rain);
+  const sunfall = BED_NAMES.map((name) => ({ name, flow: 0 }));
+  if (state.tank > 0) {
+    let share = state.tank / BED_COUNT;
+    for (let pass = 0; pass < 2 && state.tank > 0.01; pass += 1) {
+      for (let b = 0; b < BED_COUNT && state.tank > 0.01; b += 1) {
+        const room = Math.max(0, SUNFALL_TARGET - state.beds[b].moisture);
+        const give = Math.min(state.tank, room, pass === 0 ? share : room);
+        if (give > 0) {
+          state.beds[b].moisture += give;
+          state.tank -= give;
+          sunfall[b].flow += give;
+        }
+      }
+      share = state.tank; // the second pass spends whatever the first left
+    }
+    for (const s of sunfall) s.flow = Math.round(s.flow);
+  }
+  const sunfallTotal = sunfall.reduce((n, s) => n + s.flow, 0);
+  if (sunfallTotal > 0) {
+    lines.push(`SUNFALL — the sun tank released ${sunfallTotal} water down the terraces at dusk.`);
+    if (sunfallTotal >= 15) unlockFeat(state, 'sunfall');
+  }
+
+  // Growth: a crop drinks from its own bed's moisture. Ruled crops bend the
+  // thresholds: frugal and deep-rooted crops drink less, sun-drunk and
+  // rain-loving crops take a bonus half step when their weather came.
   let grew = 0;
   let wilted = 0;
   let died = 0;
@@ -224,14 +284,25 @@ export function advanceDay(state) {
     for (let p = 0; p < PLOTS_PER_BED; p += 1) {
       const cell = bed.plots[p];
       if (!cell) continue;
-      const before = stageOf(cell.progress, CROP_BY_ID[cell.cropId].days);
-      if (bed.moisture >= MOIST_FULL) { cell.progress += 1; cell.dryDays = 0; }
-      else if (bed.moisture >= MOIST_HALF) { cell.progress += 0.5; }
+      const crop = CROP_BY_ID[cell.cropId];
+      const before = stageOf(cell.progress, crop.days);
+      let fullAt = MOIST_FULL;
+      let halfAt = MOIST_HALF;
+      if (crop.frugal) { fullAt = MOIST_HALF; halfAt = 8; }
+      if (crop.deepRoot) { fullAt = 25; halfAt = 10; }
+      let gain = 0;
+      if (bed.moisture >= fullAt) { gain = 1; cell.dryDays = 0; }
+      else if (bed.moisture >= halfAt) { gain = 0.5; if (crop.frugal) cell.dryDays = 0; }
       else {
         cell.dryDays += 1;
         if (cell.dryDays >= 3) { bed.plots[p] = null; died += 1; bedStats[b].lost += 1; continue; }
       }
-      const after = stageOf(cell.progress, CROP_BY_ID[cell.cropId].days);
+      if (gain > 0) {
+        if (crop.sunDrunk && state.calendar[endedDay - 1] === 'SUN') gain += 0.5;
+        if (crop.rainLover && rain > 0) gain += 0.5;
+        cell.progress += gain;
+      }
+      const after = stageOf(cell.progress, crop.days);
       if (after > before) {
         grew += 1;
         bedStats[b].grew += 1;
@@ -243,9 +314,18 @@ export function advanceDay(state) {
     }
   }
 
-  // The day's sun dries the beds; sprinklers top theirs up at dawn.
+  // Thirsty rows drink their bed down overnight — the price of their rule.
   for (const bed of state.beds) {
-    bed.moisture = Math.max(0, bed.moisture - today.evap);
+    let thirsty = 0;
+    for (const cell of bed.plots) if (cell && CROP_BY_ID[cell.cropId].drink) thirsty += 1;
+    if (thirsty) bed.moisture = Math.max(0, bed.moisture - thirsty * 3);
+  }
+
+  // The day's sun dries the beds; sprinklers top theirs up at dawn. On a
+  // SUNFALL night the Brass Sluice holds the water in: half the drying.
+  const evap = state.sluice && sunfallTotal > 0 ? today.evap / 2 : today.evap;
+  for (const bed of state.beds) {
+    bed.moisture = Math.max(0, bed.moisture - evap);
     if (bed.sprinkler) bed.moisture = Math.min(100, bed.moisture + SPRINKLER_WATER);
   }
 
@@ -253,9 +333,14 @@ export function advanceDay(state) {
   if (state.calendar[state.day - 1] === 'STORM') {
     let bruised = 0;
     for (const bed of state.beds) for (const cell of bed.plots) {
-      if (cell && stageOf(cell.progress, CROP_BY_ID[cell.cropId].days) >= 4 && !cell.bruised) { cell.bruised = true; bruised += 1; }
+      if (!cell || cell.bruised) continue;
+      const crop = CROP_BY_ID[cell.cropId];
+      if (crop.hardy) continue; // hardy rows shrug the storm off entirely
+      const stage = stageOf(cell.progress, crop.days);
+      // Ripe crops bruise; fragile rows bruise from Budding.
+      if (stage >= 4 || (crop.fragile && stage >= 3)) { cell.bruised = true; bruised += 1; }
     }
-    if (bruised) lines.push(`The storm bruised ${bruised} ripe crop${bruised > 1 ? 's' : ''} — they sell for half.`);
+    if (bruised) lines.push(`The storm bruised ${bruised} crop${bruised > 1 ? 's' : ''} — they sell for half.`);
   }
   if (state.calendar[state.day - 1] === 'CROWS' && state.birdGuard) {
     lines.push('Crows at dawn — the birds you fed chased them off. Every crop stands.');
@@ -264,10 +349,13 @@ export function advanceDay(state) {
     let taken = 0;
     for (let b = 0; b < BED_COUNT; b += 1) {
       if (bedGuarded(state, b)) continue;
+      // Crows take pest-bait rows first, then the furthest-grown crop.
       let best = -1;
-      let bestProgress = -1;
+      let bestScore = -1;
       state.beds[b].plots.forEach((cell, p) => {
-        if (cell && cell.progress > bestProgress) { bestProgress = cell.progress; best = p; }
+        if (!cell) return;
+        const score = cell.progress + (CROP_BY_ID[cell.cropId].pestBait ? 100 : 0);
+        if (score > bestScore) { bestScore = score; best = p; }
       });
       if (best >= 0) { state.beds[b].plots[best] = null; taken += 1; bedStats[b].lost += 1; }
     }
@@ -282,7 +370,10 @@ export function advanceDay(state) {
     for (const bed of state.beds) {
       if (bed.sprinkler) continue;
       for (const cell of bed.plots) {
-        if (cell && stageOf(cell.progress, CROP_BY_ID[cell.cropId].days) === 2) { cell.progress = Math.max(0, cell.progress - 0.5); chewed += 1; }
+        if (!cell) continue;
+        const stage = stageOf(cell.progress, CROP_BY_ID[cell.cropId].days);
+        // Leafing rows are chewed; pest-bait rows are chewed at Budding too.
+        if (stage === 2 || (stage === 3 && CROP_BY_ID[cell.cropId].pestBait)) { cell.progress = Math.max(0, cell.progress - 0.5); chewed += 1; }
       }
     }
     if (chewed) lines.push(`Beetles chewed ${chewed} leafing crop${chewed > 1 ? 's' : ''} in sprinkler-less beds.`);
@@ -296,8 +387,19 @@ export function advanceDay(state) {
 
   state.day += 1;
   state.canLeft = CAN_TIERS[state.canTier].charges;
+  if (endedDay === SEASON_TURN) {
+    lines.push('THE SEASON TURNS — Highsun gives way to the Harvest Moon. New fairs, harsher skies.');
+    unlockFeat(state, 'two-seasons');
+  }
   let fair = null;
-  if (FAIR_DAYS.includes(endedDay)) fair = settleFair(state, endedDay);
+  const noteFair = (f) => {
+    if (!f) return;
+    if (f.rank === 1) {
+      unlockFeat(state, 'fair-crown');
+      if (f.nemesisStruck) unlockFeat(state, 'nemesis-down');
+    }
+  };
+  if (FAIR_DAYS.includes(endedDay)) { fair = settleFair(state, endedDay); noteFair(fair); }
   if (state.day > SEASON_DAYS) {
     state.day = SEASON_DAYS;
     state.over = true;
@@ -314,6 +416,7 @@ export function advanceDay(state) {
       lines.push(`The pantry opens at the Sunfest: ${state.jars} jar${state.jars === 1 ? '' : 's'} sell for ${jarCoins} coins.`);
     }
     fair = settleFair(state, SEASON_DAYS);
+    noteFair(fair);
     state.won = state.earned >= SUNFEST_QUOTA;
     unlockFeat(state, 'season-end');
     if (state.won) unlockFeat(state, 'quota');
@@ -322,6 +425,9 @@ export function advanceDay(state) {
     lines,
     moisture: state.beds.map((bed) => Math.round(bed.moisture)),
     beds: bedStats.map((s, i) => ({ ...s, moisture: Math.round(state.beds[i].moisture) })),
+    sunfall,
+    sunfallTotal,
+    tank: Math.round(state.tank),
     fair,
   };
   checkFeats(state);
@@ -343,9 +449,10 @@ function unlockFeat(state, id) {
 export function checkFeats(state) {
   if (plantedCount(state) >= PLOT_COUNT) unlockFeat(state, 'full-house');
   if (state.earned >= 100) unlockFeat(state, 'coin-100');
+  if (Object.keys(state.pantry).length >= 6) unlockFeat(state, 'jar-rainbow');
   if (state.earned >= SUNFEST_QUOTA) {
     unlockFeat(state, 'quota');
-    if (state.day <= 21) unlockFeat(state, 'early-quota');
+    if (state.day <= 49) unlockFeat(state, 'early-quota');
   }
   if (Object.keys(state.familiesHarvested).length >= 3) unlockFeat(state, 'all-families');
   for (let b = 0; b < BED_COUNT; b += 1) {

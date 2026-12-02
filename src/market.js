@@ -4,9 +4,9 @@
 
 import { CROPS } from './crops.js';
 import { FAIR_DOUBLE_FAMILY, MARKET_BONUS, SEASON_DAYS, isMarketDay } from './season.js';
-import { CAN_TIERS, checkFeats } from './garden.js';
+import { CAN_TIERS, TANK_UPGRADED_CAP, checkFeats } from './garden.js';
 
-/** The nine tool upgrades, in shop order. `bed` items are bought once per bed. */
+/** The eleven tool upgrades, in shop order. `bed` items are bought once per bed. */
 export const UPGRADES = [
   { id: 'copper-can', name: 'Copper Can', price: 40, blurb: '6 water charges a day (from 4).' },
   { id: 'sunspout-can', name: 'Sunspout Can', price: 90, blurb: '10 water charges a day. Needs the Copper Can.' },
@@ -14,10 +14,12 @@ export const UPGRADES = [
   { id: 'sprinkler', name: 'Sprinkler', price: 30, blurb: 'One bed: +12 water every dawn, and beetles keep off. Buy per bed.', perBed: true },
   { id: 'trowel', name: 'Fine Trowel', price: 45, blurb: 'New plantings start half a stage ahead.' },
   { id: 'stall', name: 'Market Stall', price: 55, blurb: 'Everything sells for +15%, every day.' },
+  { id: 'sun-tank', name: 'Sun Tank', price: 70, blurb: `The rain tank holds ${TANK_UPGRADED_CAP} water instead of 60 — a bigger SUNFALL at dusk.` },
+  { id: 'sluice', name: 'Brass Sluice', price: 45, blurb: 'On SUNFALL nights the beds dry at half rate — released water stays in the soil.' },
 ];
 
 /** Total upgrade lines the manifest counts (sprinkler counts once per bed). */
-export const UPGRADE_LINES = 9;
+export const UPGRADE_LINES = 11;
 
 /** Sell-price multiplier in force today. */
 export function priceFactor(state) {
@@ -44,8 +46,9 @@ export function crateValue(state) {
 
 /**
  * Fair points for a crate sale: one point per coin, doubled for crops of the
- * fair week's doubled family. Bruised crops count at their halved price.
- * Computed from the crate's real contents before it is cleared.
+ * fair week's doubled family, and half as much again for FAIR STAR crops.
+ * Bruised crops count at their halved price. Computed from the crate's real
+ * contents before it is cleared.
  */
 export function cratePoints(state) {
   const doubled = FAIR_DOUBLE_FAMILY[nextFairDay(state.day)] || 'Roots';
@@ -53,19 +56,42 @@ export function cratePoints(state) {
   for (const crop of CROPS) {
     const good = state.harvest[crop.id] || 0;
     const bruised = state.harvestBruised[crop.id] || 0;
-    const mult = crop.family === doubled ? 2 : 1;
-    points += good * sellPrice(state, crop) * mult;
-    points += bruised * Math.max(1, Math.floor(sellPrice(state, crop) / 2)) * mult;
+    let mult = crop.family === doubled ? 2 : 1;
+    if (crop.fairStar) mult *= 1.5;
+    points += Math.round(good * sellPrice(state, crop) * mult);
+    points += Math.round(bruised * Math.max(1, Math.floor(sellPrice(state, crop) / 2)) * mult);
   }
   return points;
 }
 
-/** The fair day the current week's points belong to (7, 14, 21, or the Sunfest 28). */
+/**
+ * The sale's arithmetic, for floaters that print their own maths: the crate
+ * at plain prices, the multiplier in force, and the fair points it earns.
+ */
+export function crateBreakdown(state) {
+  let base = 0;
+  for (const crop of CROPS) {
+    base += (state.harvest[crop.id] || 0) * crop.sell;
+    base += (state.harvestBruised[crop.id] || 0) * Math.max(1, Math.floor(crop.sell / 2));
+  }
+  return {
+    base,
+    factor: priceFactor(state),
+    total: crateValue(state),
+    points: cratePoints(state),
+    doubled: FAIR_DOUBLE_FAMILY[nextFairDay(state.day)] || 'Roots',
+  };
+}
+
+/** The fair day the current week's points belong to (7, 14, 21, 35, 42, 49, or the Sunfest 56). */
 export function nextFairDay(day) {
   if (day <= 7) return 7;
   if (day <= 14) return 14;
   if (day <= 21) return 21;
-  return 28;
+  if (day <= 35) return 35;
+  if (day <= 42) return 42;
+  if (day <= 49) return 49;
+  return 56;
 }
 
 /** Sell the whole crate. Returns the coins gained. */
@@ -79,6 +105,7 @@ export function sellCrate(state) {
   state.weekBestSale = Math.max(state.weekBestSale, value);
   state.harvest = {};
   state.harvestBruised = {};
+  if (value >= 200) state.feats['big-crate'] = state.feats['big-crate'] || state.day;
   if (isMarketDay(state.day)) state.feats['market-day'] = state.feats['market-day'] || state.day;
   state.log.push(`Day ${state.day}: sold the crate for ${value} coins (+${points} fair points)${isMarketDay(state.day) ? ' (market day +25%)' : ''}`);
   checkFeats(state);
@@ -102,6 +129,8 @@ export function upgradeOwned(state, upgrade, bed = 0) {
     case 'sprinkler': return state.beds[bed].sprinkler;
     case 'trowel': return state.trowel;
     case 'stall': return state.stall;
+    case 'sun-tank': return state.tankCap > 60;
+    case 'sluice': return state.sluice;
     default: return false;
   }
 }
@@ -132,6 +161,12 @@ export function buyUpgrade(state, upgrade, bed = 0) {
       break;
     case 'stall':
       state.stall = true;
+      break;
+    case 'sun-tank':
+      state.tankCap = TANK_UPGRADED_CAP;
+      break;
+    case 'sluice':
+      state.sluice = true;
       break;
     default:
       break;

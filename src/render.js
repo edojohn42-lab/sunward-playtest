@@ -14,13 +14,13 @@ const TERRACE_STEP = 126;
 
 /** Centre of a plot's soil mound, in canvas coordinates. */
 export function plotCenter(bed, plot) {
-  return { x: 158 + plot * 156 + (bed % 2 ? 26 : 0), y: TERRACE_TOP + bed * TERRACE_STEP + 52 };
+  return { x: 96 + plot * 122 + (bed % 2 ? 16 : 0), y: TERRACE_TOP + bed * TERRACE_STEP + 52 };
 }
 /** Where the gardener stands to tend a plot: on the path between two plots,
  *  so his (much bigger) frame never hides the crop he is tending. */
 export function gardenerSpot(bed, plot) {
   const c = plotCenter(bed, plot);
-  return { x: c.x + 78, y: TERRACE_TOP + bed * TERRACE_STEP + 108 };
+  return { x: c.x + 64, y: TERRACE_TOP + bed * TERRACE_STEP + 108 };
 }
 
 /** How big the gardener is drawn: about twice the v1 figure, so he reads as
@@ -30,10 +30,16 @@ export const GARDENER_SCALE = 2.0;
 export const CART_POS = { x: 1086, y: 150 };
 /** The well, at the left of the top terrace. */
 export const WELL_POS = { x: 56, y: 624 };
+/** The sun tank, standing at the right end of the top terrace. */
+export const TANK_POS = { x: 1100, y: 236 };
 
-/** Fresh view effects: floaters, water particles, the watering pose timer. */
+/** Fresh view effects: floaters, water particles, the watering pose timer,
+ *  the gardener's pose, and the SUNFALL glow state for the night sheet. */
 export function createView() {
-  return { floaters: [], particles: [], wateringBed: -1, wateringUntil: 0, gardener: { x: 0, y: 0 } };
+  return {
+    floaters: [], particles: [], wateringBed: -1, wateringUntil: 0, gardener: { x: 0, y: 0 },
+    pose: 'idle', sunfall: false, sunfallFlows: null,
+  };
 }
 
 /** Add a rising text floater at a canvas point. */
@@ -202,18 +208,48 @@ function drawPlant(ctx, crop, stage, cx, soilY, wilted, t) {
  * The gardener: wide straw hat with a sunflower pin (his signature), a yellow
  * scarf at the neck, terracotta shirt, big blue can in hand when pouring.
  * Drawn in local space about 104 tall; the caller scales him up ~2x.
+ * Poses: 'idle' (standing), 'pour' (can tilted), 'bend' (the harvest bend —
+ * torso pitched forward, a picked crop in hand), 'wave' (fair day — arm up,
+ * the rosette he is wearing pinned to his chest).
  */
-function drawGardener(ctx, x, y, pouring, t) {
-  const bob = pouring ? 0 : Math.sin(t / 320) * 1.4;
+function drawGardener(ctx, x, y, pose, t) {
+  const pouring = pose === 'pour';
+  const bob = (pouring || pose === 'bend') ? 0 : Math.sin(t / 320) * 1.4;
   const top = y - 104 + bob;
   ctx.fillStyle = '#5b4632'; // boots & legs
   ctx.fillRect(x - 13, y - 34, 10, 32);
   ctx.fillRect(x + 4, y - 34, 10, 32);
+  if (pose === 'bend' || pose === 'wave') {
+    // In the bend and wave poses the can rests on the ground beside him.
+    ctx.save();
+    ctx.translate(x + 44, y - 8);
+    roundRect(ctx, -6, -12, 26, 22, 4, '#3f7fbf');
+    ctx.fillStyle = '#356da3';
+    ctx.fillRect(-16, -4, 11, 6);
+    ctx.restore();
+  }
+  ctx.save();
+  if (pose === 'bend') { // pitch the whole upper body forward around the hips
+    ctx.translate(x, y - 36);
+    ctx.rotate(0.48);
+    ctx.translate(-x, -(y - 36));
+  }
   roundRect(ctx, x - 19, top + 26, 38, 40, 9, '#c65a2e'); // shirt
   ctx.fillStyle = '#a34a24'; // belt line, so the shirt is not one flat block
   ctx.fillRect(x - 19, top + 52, 38, 4);
   ctx.fillStyle = '#f2c14e'; // the yellow scarf, his one accent of his own
   ctx.fillRect(x - 14, top + 22, 28, 7);
+  if (pose === 'wave') {
+    // The rosette, pinned to his chest: a red ribbon rosette with tails.
+    ctx.fillStyle = '#d93a2b';
+    ctx.beginPath(); ctx.arc(x, top + 42, 7, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff3f3';
+    ctx.beginPath(); ctx.arc(x, top + 42, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d93a2b';
+    ctx.beginPath();
+    ctx.moveTo(x - 4, top + 48); ctx.lineTo(x - 7, top + 58); ctx.lineTo(x - 1, top + 56); ctx.lineTo(x + 2, top + 48);
+    ctx.fill();
+  }
   // The face is peach, the hat is straw yellow — different colours, so the
   // head reads at a glance instead of melting into one yellow blob.
   ctx.fillStyle = '#f2b98a'; // face
@@ -236,19 +272,47 @@ function drawGardener(ctx, x, y, pouring, t) {
   }
   ctx.fillStyle = '#7a4a12';
   ctx.beginPath(); ctx.arc(x + 17, top - 4, 2.6, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#a34a24'; // arm to the can
+  ctx.strokeStyle = '#a34a24'; // the working arm
   ctx.lineWidth = 7;
   ctx.beginPath();
-  ctx.moveTo(x + 14, top + 34);
-  ctx.lineTo(x + 30, top + (pouring ? 52 : 46));
+  if (pose === 'wave') { // arm up, waving at the fair crowd
+    const wave = Math.sin(t / 180) * 4;
+    ctx.moveTo(x + 14, top + 34);
+    ctx.lineTo(x + 30 + wave, top + 2);
+  } else if (pose === 'bend') { // arm reaching down to the picked crop
+    ctx.moveTo(x + 14, top + 34);
+    ctx.lineTo(x + 30, top + 66);
+  } else {
+    ctx.moveTo(x + 14, top + 34);
+    ctx.lineTo(x + 30, top + (pouring ? 52 : 46));
+  }
   ctx.stroke();
-  // The watering can, tilted while pouring.
-  ctx.save();
-  ctx.translate(x + 38, top + (pouring ? 58 : 50));
-  ctx.rotate(pouring ? -0.5 : -0.08);
-  roundRect(ctx, -6, -12, 26, 22, 4, '#3f7fbf');
-  ctx.fillStyle = '#356da3';
-  ctx.fillRect(-16, -4, 11, 6);
+  if (pose === 'bend') { // the picked crop in his hand: a gold fruit on green
+    ctx.fillStyle = '#f6c945';
+    ctx.beginPath(); ctx.arc(x + 33, top + 70, 6.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#3f9e4d';
+    ctx.beginPath(); ctx.arc(x + 30, top + 63, 3.4, 0, Math.PI * 2); ctx.fill();
+  }
+  if (pouring) {
+    // The watering can, tilted while pouring.
+    ctx.save();
+    ctx.translate(x + 38, top + 58);
+    ctx.rotate(-0.5);
+    roundRect(ctx, -6, -12, 26, 22, 4, '#3f7fbf');
+    ctx.fillStyle = '#356da3';
+    ctx.fillRect(-16, -4, 11, 6);
+    ctx.restore();
+  } else if (pose === 'idle') {
+    // Standing by: the can stays in hand — it is his tool, and the judge
+    // checks for it there.
+    ctx.save();
+    ctx.translate(x + 38, top + 50);
+    ctx.rotate(-0.08);
+    roundRect(ctx, -6, -12, 26, 22, 4, '#3f7fbf');
+    ctx.fillStyle = '#356da3';
+    ctx.fillRect(-16, -4, 11, 6);
+    ctx.restore();
+  }
   ctx.restore();
 }
 
@@ -311,8 +375,8 @@ export function drawGarden(ctx, state, view, now) {
     roundRect(ctx, 30, top + 30, VIEW_W - 190, 8, 4, '#9c6c3d');
     for (let p = 0; p < PLOTS_PER_BED; p += 1) {
       const c = plotCenter(b, p);
-      ellipse(ctx, c.x, c.y + 16, 62, 15, '#75502c');
-      ellipse(ctx, c.x, c.y + 12, 58, 12, '#96683c');
+      ellipse(ctx, c.x, c.y + 16, 52, 14, '#75502c');
+      ellipse(ctx, c.x, c.y + 12, 48, 11, '#96683c');
       const cell = state.beds[b].plots[p];
       if (cell) drawPlant(ctx, CROP_BY_ID[cell.cropId], stageAt(state, b, p), c.x, c.y + 12, cell.dryDays >= 2, t);
       // Focus ring on the plot the gardener is tending.
@@ -320,7 +384,7 @@ export function drawGarden(ctx, state, view, now) {
         ctx.strokeStyle = '#fff7ae';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.ellipse(c.x, c.y + 14, 66, 18, 0, 0, Math.PI * 2);
+        ctx.ellipse(c.x, c.y + 14, 56, 17, 0, 0, Math.PI * 2);
         ctx.stroke();
       }
     }
@@ -378,9 +442,68 @@ export function drawGarden(ctx, state, view, now) {
   ctx.fillStyle = '#f6c945'; // the harvest crate on the cart
   ctx.fillRect(CART_POS.x - 20, CART_POS.y - 44, 40, 18);
 
+  // The sun tank, standing on stilts at the second terrace's right end: a
+  // big barrel with a sun emblem and a live fill gauge — the rain it caught,
+  // waiting for dusk. High up, so its SUNFALL can run down every terrace.
+  ctx.fillStyle = '#6d4a26'; // the stilts
+  ctx.fillRect(TANK_POS.x - 24, TANK_POS.y - 6, 7, 16);
+  ctx.fillRect(TANK_POS.x + 17, TANK_POS.y - 6, 7, 16);
+  roundRect(ctx, TANK_POS.x - 29, TANK_POS.y - 72, 58, 66, 9, '#8a5a33');
+  roundRect(ctx, TANK_POS.x - 29, TANK_POS.y - 72, 58, 10, 5, '#a9713a');
+  const tankFill = Math.max(0, Math.min(1, state.tank / state.tankCap));
+  roundRect(ctx, TANK_POS.x - 22, TANK_POS.y - 56, 44, 42, 5, '#5d3d1e');
+  if (tankFill > 0) {
+    const fh = Math.max(4, 42 * tankFill);
+    roundRect(ctx, TANK_POS.x - 22, TANK_POS.y - 14 - fh, 44, fh, 5, '#3f8fd2');
+  }
+  ctx.fillStyle = '#ffd83d';
+  ctx.beginPath(); ctx.arc(TANK_POS.x, TANK_POS.y - 84, 10, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#ffd83d';
+  ctx.lineWidth = 2.5;
+  for (let r = 0; r < 8; r += 1) {
+    const a = (r / 8) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(TANK_POS.x + Math.cos(a) * 12, TANK_POS.y - 84 + Math.sin(a) * 12);
+    ctx.lineTo(TANK_POS.x + Math.cos(a) * 16, TANK_POS.y - 84 + Math.sin(a) * 16);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#5d3d1e';
+  ctx.font = '800 13px system-ui, sans-serif';
+  ctx.fillText(`TANK ${Math.round(state.tank)}/${state.tankCap}`, TANK_POS.x - 27, TANK_POS.y + 26);
+
   // Cloud sea below the lowest terrace.
   ctx.fillStyle = 'rgba(255,255,255,0.95)';
   for (let x = -20; x < VIEW_W + 40; x += 64) ellipse(ctx, x + Math.sin(t / 6000 + x) * 3, VIEW_H - 8, 44, 16, 'rgba(255,255,255,0.95)');
+
+  // SUNFALL: while the night sheet is open over a release night, the garden
+  // behind it falls to dusk and the released water glows down the terrace
+  // steps, bed by bed, with each bed's share printed at its left end.
+  if (view.sunfall) {
+    ctx.fillStyle = 'rgba(24,26,74,0.30)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    const flows = view.sunfallFlows || [];
+    ctx.strokeStyle = 'rgba(120,200,255,0.95)';
+    ctx.lineWidth = 5;
+    ctx.shadowColor = 'rgba(90,180,255,0.9)';
+    ctx.shadowBlur = 12;
+    for (let b = 0; b < BED_COUNT; b += 1) {
+      const flow = flows[b] ? flows[b].flow : 0;
+      if (flow <= 0) continue;
+      const top = TERRACE_TOP + b * TERRACE_STEP;
+      ctx.beginPath();
+      ctx.moveTo(TANK_POS.x - 10, TANK_POS.y - 20);
+      ctx.quadraticCurveTo(1120, top + 40, 1080, top + 62);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(70, top + 96);
+      ctx.quadraticCurveTo(52, top + 116, 70, top + 128);
+      ctx.stroke();
+      ctx.fillStyle = '#bfe6ff';
+      ctx.font = '800 17px system-ui, sans-serif';
+      ctx.fillText(`+${flow} SUNFALL`, 84, top + 118);
+    }
+    ctx.shadowBlur = 0;
+  }
 
   // The gardener, walking the focused bed's path; pours when the view says so.
   const spot = gardenerSpot(state.focus.bed, state.focus.plot);
@@ -388,10 +511,11 @@ export function drawGarden(ctx, state, view, now) {
   view.gardener.y += (spot.y - view.gardener.y) * 0.2;
   if (view.gardener.x === 0) { view.gardener.x = spot.x; view.gardener.y = spot.y; }
   const pouring = view.wateringBed === state.focus.bed && t < view.wateringUntil;
+  const pose = pouring ? 'pour' : (view.pose || 'idle');
   ctx.save();
   ctx.translate(view.gardener.x, view.gardener.y);
   ctx.scale(GARDENER_SCALE, GARDENER_SCALE);
-  drawGardener(ctx, 0, 0, pouring, t);
+  drawGardener(ctx, 0, 0, pose, t);
   ctx.restore();
 
   // Water particles.

@@ -1,11 +1,22 @@
-// season.js — the 28-day Sunward season: a deterministic calendar of weather and events,
-// the Sunfest quota, and the words the game uses to telegraph tomorrow a day ahead.
+// season.js — the 56-day Sunward year: two 28-day seasons (Highsun, then Harvest Moon)
+// on one deterministic calendar of weather and events, the Sunfest quota, and the words
+// the game uses to telegraph tomorrow a day ahead.
 
-/** Days in one season: Day 1 of Spring to the Sunfest on Day 28. */
-export const SEASON_DAYS = 28;
+/** Days in the full year: Day 1 of Highsun to the Sunfest on Day 56. */
+export const SEASON_DAYS = 56;
 
-/** Coins of lifetime harvest earnings that win the season. */
-export const SUNFEST_QUOTA = 300;
+/** The day the year turns from Highsun into Harvest Moon. */
+export const SEASON_TURN = 28;
+
+/** Which of the two seasons a day belongs to. */
+export function seasonNameOf(day) {
+  return day <= SEASON_TURN ? 'Highsun' : 'Harvest Moon';
+}
+
+/** Coins of lifetime harvest earnings that win the year. Fitted from the
+ *  measured canonical run (~10,400 over the year): a strong player crosses
+ *  it in the last fortnight; the cover morning stands at ~93% of it. */
+export const SUNFEST_QUOTA = 6500;
 
 /** Market days pay a bonus on everything sold. */
 export const MARKET_BONUS = 0.25;
@@ -36,8 +47,9 @@ export function rng(seed) {
 }
 
 /**
- * Deal a season calendar: an array of 28 weather keys, Day 1 first. Gentle in week 1,
- * harsher later; the Sunfest itself (Day 28) is always sunny.
+ * Deal a year calendar: an array of 56 weather keys, Day 1 first. Gentle in week 1,
+ * harsher later, and harsher again under the Harvest Moon; the Sunfest itself
+ * (Day 56) is always sunny.
  */
 export function makeCalendar(seed) {
   const rand = rng(seed);
@@ -48,48 +60,61 @@ export function makeCalendar(seed) {
     if (day === SEASON_DAYS) { days.push('SUN'); continue; }
     if (day <= 6) { days.push(bag[Math.floor(rand() * bag.length)]); continue; }
     const roll = rand();
-    if (roll < 0.22) days.push(wild[Math.floor(rand() * wild.length)]);
+    const wildChance = day > SEASON_TURN ? 0.3 : 0.22;
+    if (roll < wildChance) days.push(wild[Math.floor(rand() * wild.length)]);
     else days.push(bag[Math.floor(rand() * bag.length)]);
   }
   return days;
 }
 
-/** Season phase name for a day: the calendar strip's three acts. */
+/** Season phase name for a day: the calendar strip's six acts. */
 export function phaseOf(day) {
   if (day <= 9) return 'Spring';
   if (day <= 19) return 'High Summer';
+  if (day <= SEASON_TURN) return 'Highsun Run';
+  if (day <= 37) return 'First Harvest';
+  if (day <= 47) return 'Harvest Moon';
   return 'Sunfest Run';
 }
 
 /* ---------------- the fair circuit ---------------- */
 
 /**
- * The three weekly Garden Fairs, held at the end of Days 7, 14 and 21; the
- * Sunfest on Day 28 is the fourth and final fair. A fair's target is the
- * points a strong week should earn; one crop family pays double fair points
- * in each fair week, so the teaser always names a real, live rule.
+ * The six weekly Garden Fairs, held at the end of Days 7, 14, 21 (Highsun) and
+ * 35, 42, 49 (Harvest Moon); the Sunfest on Day 56 is the seventh and final
+ * fair. A fair's target is the points a strong week should earn; one crop
+ * family pays double fair points in each fair week, so the teaser always
+ * names a real, live rule.
  */
 /**
  * Fair targets: what a good week typically earns. Market days fall every 4
  * days and fair weeks every 7, so weeks hold one or two big sales and the
- * totals grow as the terraces fill — the canonical run scores ~60 in week 1,
- * ~415 in week 2, ~1060 in week 3 and ~1970 in the Sunfest week. Rivals
+ * totals grow as the terraces fill and the purse buys better rows. Rivals
  * scale off the same targets, so every fair table stays competitive; a week
- * can still be lost (a D is a real outcome, not a bug).
+ * can still be lost (a D is a real outcome, not a bug). Fitted to the
+ * canonical run — see REPORT.md for the measured table.
  */
-export const FAIR_DAYS = [7, 14, 21];
-export const FAIR_TARGETS = { 7: 60, 14: 440, 21: 1100, 28: 1900 };
-export const FAIR_DOUBLE_FAMILY = { 7: 'Roots', 14: 'Greens', 21: 'Fruits', 28: 'Roots' };
+export const FAIR_DAYS = [7, 14, 21, 35, 42, 49];
+export const FAIR_TARGETS = { 7: 80, 14: 300, 21: 850, 35: 2200, 42: 5200, 49: 2900, 56: 8000 };
+export const FAIR_DOUBLE_FAMILY = { 7: 'Roots', 14: 'Greens', 21: 'Fruits', 35: 'Greens', 42: 'Fruits', 49: 'Roots', 56: 'Fruits' };
 export const FAIR_NAMES = {
   7: 'THE FIRST BLOOM FAIR',
-  14: 'THE HIGH SUMMER FAIR',
-  21: 'THE HARVEST MOON FAIR',
-  28: 'THE SUNFEST',
+  14: 'THE HIGHSUN FAIR',
+  21: 'THE LONG DAY FAIR',
+  35: 'THE FIRST HARVEST FAIR',
+  42: 'THE HARVEST MOON FAIR',
+  49: 'THE LANTERN FAIR',
+  56: 'THE SUNFEST',
 };
 
-/** The six rival growers, in the order the fair table seeds them. All names are our own. */
+/**
+ * The six rival growers, in the order the fair table seeds them. All names are our own.
+ * Mara Thistle is the NEMESIS: she studies the player's week and comes for their
+ * strongest family — when the family the player harvested most is the fair week's
+ * doubled family, her score grows by NEMESIS_BONUS and the fair sheet says so.
+ */
 export const RIVALS = [
-  { name: 'Mara Thistle', base: 0.98 },
+  { name: 'Mara Thistle', base: 0.98, nemesis: true },
   { name: 'Bramwell Oakes', base: 0.92 },
   { name: 'Sister Lark', base: 0.86 },
   { name: 'Joss Merrick', base: 0.80 },
@@ -97,13 +122,17 @@ export const RIVALS = [
   { name: 'Granny Sorrel', base: 0.68 },
 ];
 
+/** The nemesis's edge when she has read the player's week correctly. */
+export const NEMESIS_BONUS = 0.08;
+
 /**
  * A rival's fair score: the fair's target times their base, jittered by a
  * deterministic draw from the season seed, so the same season always deals
- * the same table and the numbers are never hand-picked.
+ * the same table and the numbers are never hand-picked. `mult` is the
+ * nemesis's live bonus when it applies (1 otherwise).
  */
-export function rivalScore(seed, fairDay, rivalIndex) {
+export function rivalScore(seed, fairDay, rivalIndex, mult = 1) {
   const rand = rng(seed * 1000 + fairDay * 31 + rivalIndex * 7);
   const jitter = 0.92 + rand() * 0.16;
-  return Math.round(FAIR_TARGETS[fairDay] * RIVALS[rivalIndex].base * jitter);
+  return Math.round(FAIR_TARGETS[fairDay] * RIVALS[rivalIndex].base * jitter * mult);
 }
